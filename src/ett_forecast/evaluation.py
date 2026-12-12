@@ -76,5 +76,18 @@ def mae_by_horizon(results: pd.DataFrame, methods: list[str]) -> pd.DataFrame:
     return errors.groupby(rows["horizon"]).mean()
 
 
+def upper_bound_summary(results: pd.DataFrame, methods: list[str]) -> pd.DataFrame:
+    rows = results.dropna(subset=["actual", *methods])
+    covered = rows[methods].ge(rows["actual"], axis=0).astype(float)
+    margin = rows[methods].sub(rows["actual"], axis=0)
+    return pd.concat(
+        {
+            "coverage": covered.groupby(rows["horizon"]).mean(),
+            "margin": margin.groupby(rows["horizon"]).mean(),
+        },
+        axis=1,
+    )
+
+
 def high_temperature_threshold(frame: pd.DataFrame) -> float:
     return float(frame[TARGET_COLUMN].quantile(HIGH_TEMPERATURE_QUANTILE))
