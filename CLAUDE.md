@@ -9,11 +9,19 @@ Athena Technologies の ML エンジニア選考課題。ETT のオイル温度�
 - README.pdf は第三者への開示が禁止されている。リポジトリに入れない（`.gitignore` 済み）。引用もしない
 - データは `data/` にある（ETTh1・ETTh2・ETTm1・ETTm2）。元は `~/private/Athena/assignment-main/data/`。`data/` は `.gitignore` に入れてあり、コミットしない
 
+## 開発
+
+- Python 3.12 と uv。`uv sync` で環境を作る
+- 処理は `src/ett_forecast/`、テストは `tests/`。設計判断は `docs/adr/`
+- 確認は `uv run ruff check .`、`uv run ruff format --check .`、`uv run mypy`、`uv run pytest`。CI（GitHub Actions）も同じものを回す
+- worktree には `data/` が無い。実データを読むときは元のチェックアウトの `data/` を絶対パスで渡す
+
 ## 要件のコメント
 
 課題の資料の決まり。`~/private/myprojects/CLAUDE.md` の「コメントは書かない」より、こちらを優先する。
 
 - 利用者の指示に基づいてコードを追加・変更したら、変更した箇所に、その指示を原文のまま「要件」として書く。要約・翻訳・言い換えをしない。誤字も直さない
+- 対象は、利用者がチャットでコードの追加・変更を直接指示したときだけ。AskUserQuestion の選択肢から選んでもらった判断（バージョン、道具、データの選択など）には書かない。判断の理由は ADR とコミットメッセージに書く
 - 1 つの指示で複数の箇所を変えたら、各箇所に同じ指示を書く
 - 関数・クラスは、docstring の末尾に `要件:` の段落を設けて書く
 - 関数・クラスの外のコードと Jupyter Notebook のセルでは、変更した箇所の直前に `# 要件: ` で始まるコメントで書く。複数行なら 2 行目以降を `#   ` で字下げする
