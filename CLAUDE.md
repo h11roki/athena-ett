@@ -12,9 +12,10 @@ Athena Technologies の ML エンジニア選考課題。ETT のオイル温度�
 ## 開発
 
 - Python 3.12 と uv。`uv sync` で環境を作る
-- 処理は `src/ett_forecast/`、テストは `tests/`。設計判断は `docs/adr/`
+- 処理は `src/ett_forecast/`、テストは `tests/`、Notebook は `notebooks/`。設計判断は `docs/adr/`
 - 確認は `uv run ruff check .`、`uv run ruff format --check .`、`uv run mypy`、`uv run pytest`。CI（GitHub Actions）も同じものを回す
-- worktree には `data/` が無い。実データを読むときは元のチェックアウトの `data/` を絶対パスで渡す
+- worktree には `data/` が無い。作ったら元のチェックアウトの `data/` をコピーする（`.gitignore` 済み）
+- Notebook は `../data` を読む。実行は `uv run python -m ipykernel install --sys-prefix` を一度行ってから、`JUPYTER_PATH=.venv/share/jupyter uv run jupyter nbconvert --to notebook --execute --inplace notebooks/<name>.ipynb`。ユーザー側の kernelspec が別の Python を指すため、`JUPYTER_PATH` で venv の kernel を優先させる
 
 ## 要件のコメント
 
