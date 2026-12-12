@@ -1,26 +1,35 @@
 import pandas as pd
 
-from ett_forecast.dataset import TARGET_COLUMN
-from ett_forecast.evaluation import Fold
-
-HOURS_PER_DAY = 24
+from ett_forecast.dataset import HOURS_PER_DAY, TARGET_COLUMN
 
 
-def persistence(frame: pd.DataFrame, fold: Fold) -> pd.DataFrame:
-    current = frame[TARGET_COLUMN].reindex(fold.origins).to_numpy()
-    return pd.DataFrame({horizon: current for horizon in fold.horizons}, index=fold.origins)
+class Persistence:
+    def fit(self, history: pd.DataFrame) -> None:
+        pass
+
+    def predict(
+        self, frame: pd.DataFrame, origins: pd.DatetimeIndex, horizons: tuple[int, ...]
+    ) -> pd.DataFrame:
+        current = frame[TARGET_COLUMN].reindex(origins).to_numpy()
+        return pd.DataFrame({horizon: current for horizon in horizons}, index=origins)
 
 
-def previous_day(frame: pd.DataFrame, fold: Fold) -> pd.DataFrame:
-    target = frame[TARGET_COLUMN]
-    if max(fold.horizons) > HOURS_PER_DAY:
-        raise ValueError(f"前日同時刻の予測は {HOURS_PER_DAY} 時間先までしか作れない")
-    return pd.DataFrame(
-        {
-            horizon: target.reindex(
-                fold.origins + pd.Timedelta(hours=horizon - HOURS_PER_DAY)
-            ).to_numpy()
-            for horizon in fold.horizons
-        },
-        index=fold.origins,
-    )
+class PreviousDay:
+    def fit(self, history: pd.DataFrame) -> None:
+        pass
+
+    def predict(
+        self, frame: pd.DataFrame, origins: pd.DatetimeIndex, horizons: tuple[int, ...]
+    ) -> pd.DataFrame:
+        if not horizons or not all(1 <= horizon <= HOURS_PER_DAY for horizon in horizons):
+            raise ValueError(f"前日同時刻の予測は 1〜{HOURS_PER_DAY} 時間先でしか作れない")
+        target = frame[TARGET_COLUMN]
+        return pd.DataFrame(
+            {
+                horizon: target.reindex(
+                    origins + pd.Timedelta(hours=horizon - HOURS_PER_DAY)
+                ).to_numpy()
+                for horizon in horizons
+            },
+            index=origins,
+        )

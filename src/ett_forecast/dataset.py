@@ -7,6 +7,7 @@ TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 LOAD_COLUMNS = ("HUFL", "HULL", "MUFL", "MULL", "LUFL", "LULL")
 TARGET_COLUMN = "OT"
 SAMPLING_INTERVAL = pd.Timedelta(hours=1)
+HOURS_PER_DAY = 24
 
 
 class InvalidDatasetError(ValueError):

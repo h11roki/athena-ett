@@ -20,11 +20,28 @@ def frame_with_target(start: str, hours: int) -> pd.DataFrame:
     return pd.DataFrame({TARGET_COLUMN: [float(step) for step in range(hours)]}, index=index)
 
 
-def constant_forecaster(value: float) -> Forecaster:
-    def forecast(frame: pd.DataFrame, fold: Fold) -> pd.DataFrame:
-        return pd.DataFrame(value, index=fold.origins, columns=list(fold.horizons))
+class ConstantForecaster:
+    def __init__(self, value: float, columns: list[int] | None = None) -> None:
+        self.value = value
+        self.columns = columns
+        self.histories: list[pd.DataFrame] = []
 
-    return forecast
+    def fit(self, history: pd.DataFrame) -> None:
+        self.histories.append(history)
+
+    def predict(
+        self, frame: pd.DataFrame, origins: pd.DatetimeIndex, horizons: tuple[int, ...]
+    ) -> pd.DataFrame:
+        columns = self.columns if self.columns is not None else list(horizons)
+        return pd.DataFrame(self.value, index=origins, columns=columns)
+
+
+def july_fold(frame: pd.DataFrame, origin_positions: slice, horizons: tuple[int, ...]) -> Fold:
+    return Fold(
+        month=pd.Period("2017-07", freq="M"),
+        origins=pd.DatetimeIndex(frame.index[origin_positions]),
+        horizons=horizons,
+    )
 
 
 def test_monthly_folds_split_origins_by_calendar_month() -> None:
@@ -40,15 +57,23 @@ def test_monthly_folds_split_origins_by_calendar_month() -> None:
     assert len(folds[1].origins) == 24
 
 
+def test_backtest_fits_only_on_data_before_the_evaluated_month() -> None:
+    frame = frame_with_target("2017-06-30 00:00", 72)
+    forecaster = ConstantForecaster(0.0)
+    fold = july_fold(frame, slice(24, 26), (1,))
+
+    backtest(frame, {"zero": forecaster}, [fold])
+
+    history = forecaster.histories[0]
+    assert history.index.max() == pd.Timestamp("2017-06-30 23:00")
+    assert len(history) == 24
+
+
 def test_backtest_aligns_actual_with_target_time() -> None:
     frame = frame_with_target("2017-07-01 00:00", 48)
-    fold = Fold(
-        month=pd.Period("2017-07", freq="M"),
-        origins=pd.DatetimeIndex(frame.index[:2]),
-        horizons=(1, 3),
-    )
+    fold = july_fold(frame, slice(0, 2), (1, 3))
 
-    results = backtest(frame, {"zero": constant_forecaster(0.0)}, [fold])
+    results = backtest(frame, {"zero": ConstantForecaster(0.0)}, [fold])
 
     first = results[(results["origin"] == frame.index[0]) & (results["horizon"] == 3)].iloc[0]
     assert first["target_time"] == pd.Timestamp("2017-07-01 03:00")
@@ -57,29 +82,29 @@ def test_backtest_aligns_actual_with_target_time() -> None:
     assert len(results) == 4
 
 
+def test_backtest_keeps_missing_forecasts_as_rows() -> None:
+    frame = frame_with_target("2017-07-01 00:00", 48)
+    fold = july_fold(frame, slice(0, 2), (1, 3))
+
+    results = backtest(frame, {"missing": ConstantForecaster(float("nan"))}, [fold])
+
+    assert len(results) == 4
+    assert results["missing"].isna().all()
+
+
 def test_backtest_leaves_actual_missing_after_end_of_data() -> None:
     frame = frame_with_target("2017-07-01 00:00", 3)
-    fold = Fold(
-        month=pd.Period("2017-07", freq="M"),
-        origins=pd.DatetimeIndex(frame.index[-1:]),
-        horizons=(1,),
-    )
+    fold = july_fold(frame, slice(-1, None), (1,))
 
-    results = backtest(frame, {"zero": constant_forecaster(0.0)}, [fold])
+    results = backtest(frame, {"zero": ConstantForecaster(0.0)}, [fold])
 
     assert math.isnan(results["actual"].iloc[0])
 
 
 def test_backtest_rejects_forecast_with_wrong_shape() -> None:
     frame = frame_with_target("2017-07-01 00:00", 48)
-    fold = Fold(
-        month=pd.Period("2017-07", freq="M"),
-        origins=pd.DatetimeIndex(frame.index[:2]),
-        horizons=(1, 3),
-    )
-
-    def missing_horizon(frame: pd.DataFrame, fold: Fold) -> pd.DataFrame:
-        return pd.DataFrame(0.0, index=fold.origins, columns=[1])
+    fold = july_fold(frame, slice(0, 2), (1, 3))
+    missing_horizon: Forecaster = ConstantForecaster(0.0, columns=[1])
 
     with pytest.raises(InvalidForecastError, match="missing_horizon"):
         backtest(frame, {"missing_horizon": missing_horizon}, [fold])
