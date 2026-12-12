@@ -190,13 +190,13 @@ name = "ett-forecast"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "matplotlib" },
     { name = "pandas" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "ipykernel" },
+    { name = "matplotlib" },
     { name = "mypy" },
     { name = "nbconvert" },
     { name = "nbformat" },
@@ -206,14 +206,12 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "matplotlib", specifier = ">=3.9" },
-    { name = "pandas", specifier = ">=2.2" },
-]
+requires-dist = [{ name = "pandas", specifier = ">=2.2" }]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "ipykernel", specifier = ">=7.4.0" },
+    { name = "matplotlib", specifier = ">=3.9" },
     { name = "mypy", specifier = ">=1.13" },
     { name = "nbconvert", specifier = ">=7.18.0" },
     { name = "nbformat", specifier = ">=5.11.1" },
