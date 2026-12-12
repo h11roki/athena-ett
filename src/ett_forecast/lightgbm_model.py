@@ -1,10 +1,9 @@
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import lightgbm as lgb
 import pandas as pd
 
-from ett_forecast.evaluation import HORIZONS
+from ett_forecast.dataset import HORIZONS
 from ett_forecast.features import CURRENT_TARGET, LOOKBACK_HOURS, TARGET_CHANGE, build_rows
 
 NUM_BOOST_ROUND = 300
@@ -13,33 +12,16 @@ NUM_LEAVES = 31
 MIN_DATA_IN_LEAF = 50
 
 
-@dataclass(frozen=True)
-class Objective:
-    name: str
-    alpha: float = 0.5
-
-
-POINT = Objective("l1")
-
-
 class LightGBMForecaster:
-    def __init__(
-        self,
-        feature_columns: Sequence[str],
-        objective: Objective = POINT,
-        horizons: tuple[int, ...] = HORIZONS,
-    ) -> None:
+    def __init__(self, feature_columns: Sequence[str]) -> None:
         self.feature_columns = list(feature_columns)
-        self.objective = objective
-        self.horizons = horizons
         self.model: lgb.Booster | None = None
 
     def fit(self, history: pd.DataFrame) -> None:
-        rows = build_rows(history, self.horizons)
+        rows = build_rows(history, HORIZONS)
         usable = rows[rows[TARGET_CHANGE].notna() & rows[CURRENT_TARGET].notna()]
         parameters = {
-            "objective": self.objective.name,
-            "alpha": self.objective.alpha,
+            "objective": "l1",
             "learning_rate": LEARNING_RATE,
             "num_leaves": NUM_LEAVES,
             "min_data_in_leaf": MIN_DATA_IN_LEAF,
@@ -53,6 +35,8 @@ class LightGBMForecaster:
     ) -> pd.DataFrame:
         if self.model is None:
             raise RuntimeError("predict の前に fit を呼ぶ")
+        if origins.empty:
+            return pd.DataFrame(index=origins, columns=list(horizons), dtype=float)
         window = frame.loc[
             origins.min() - pd.Timedelta(hours=LOOKBACK_HOURS) : origins.max()
             + pd.Timedelta(hours=max(horizons))

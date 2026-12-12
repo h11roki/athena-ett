@@ -21,7 +21,7 @@ def daily_cycle_frame(days: int) -> pd.DataFrame:
 
 
 def fitted_on_first_days(frame: pd.DataFrame, days: int) -> LightGBMForecaster:
-    forecaster = LightGBMForecaster(FEATURES_WITH_PLAN, horizons=HORIZONS)
+    forecaster = LightGBMForecaster(FEATURES_WITH_PLAN)
     forecaster.fit(frame.iloc[: days * 24])
     return forecaster
 
@@ -82,3 +82,21 @@ def test_predict_before_fit_is_rejected() -> None:
         LightGBMForecaster(FEATURES_WITH_PLAN).predict(
             frame, pd.DatetimeIndex(frame.index[24:25]), HORIZONS
         )
+
+
+def test_predict_with_no_origins_returns_empty_forecast() -> None:
+    frame = daily_cycle_frame(40)
+    forecaster = fitted_on_first_days(frame, 30)
+
+    forecast = forecaster.predict(frame, pd.DatetimeIndex([]), HORIZONS)
+
+    assert forecast.empty
+    assert forecast.columns.equals(pd.Index(HORIZONS))
+
+
+def test_predict_rejects_horizon_beyond_a_day() -> None:
+    frame = daily_cycle_frame(40)
+    forecaster = fitted_on_first_days(frame, 30)
+
+    with pytest.raises(ValueError, match="1〜24 時間先"):
+        forecaster.predict(frame, pd.DatetimeIndex(frame.index[31 * 24 : 31 * 24 + 1]), (1, 48))

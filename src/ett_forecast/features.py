@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from ett_forecast.dataset import HOURS_PER_DAY, LOAD_COLUMNS, TARGET_COLUMN
+from ett_forecast.dataset import HORIZONS, HOURS_PER_DAY, LOAD_COLUMNS, TARGET_COLUMN
 
 APPARENT_POWER_SOURCES = {
     "H_APPARENT": ("HUFL", "HULL"),
@@ -34,6 +34,8 @@ FEATURES_WITH_PLAN = [*FEATURES_WITHOUT_PLAN, *PLANNED_LOAD_FEATURES]
 
 
 def build_rows(frame: pd.DataFrame, horizons: tuple[int, ...]) -> pd.DataFrame:
+    if not horizons or not set(horizons) <= set(HORIZONS):
+        raise ValueError(f"予測の範囲は 1〜{HOURS_PER_DAY} 時間先でなければならない: {horizons}")
     loads = _with_apparent_power(frame)
     known_at_origin = _origin_features(frame[TARGET_COLUMN], loads)
     per_horizon = {
