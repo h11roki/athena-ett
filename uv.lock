@@ -206,7 +206,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pandas", specifier = ">=2.2" }]
+requires-dist = [{ name = "pandas", specifier = ">=3.0" }]
 
 [package.metadata.requires-dev]
 dev = [

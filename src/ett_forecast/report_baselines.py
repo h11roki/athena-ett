@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ett_forecast.baselines import persistence, previous_day
+from ett_forecast.baselines import Persistence, PreviousDay
 from ett_forecast.cleaning import mask_unreliable_values
 from ett_forecast.dataset import load_hourly
 from ett_forecast.evaluation import (
@@ -16,7 +16,7 @@ from ett_forecast.evaluation import (
 
 TRANSFORMERS = (1, 2)
 REPORTED_HORIZONS = [1, 3, 6, 12, 24]
-FORECASTERS: dict[str, Forecaster] = {"persistence": persistence, "previous_day": previous_day}
+FORECASTERS: dict[str, Forecaster] = {"persistence": Persistence(), "previous_day": PreviousDay()}
 
 
 def main(argv: list[str] | None = None) -> None:
