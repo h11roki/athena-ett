@@ -28,27 +28,6 @@ REPORTED_HORIZONS = [1, 3, 6, 12, 24]
 UPPER_BOUND_COVERAGE = 0.95
 
 
-def point_forecasters() -> dict[str, Forecaster]:
-    return {
-        "persistence": Persistence(),
-        "previous_day": PreviousDay(),
-        "lightgbm_without_plan": LightGBMForecaster(FEATURES_WITHOUT_PLAN),
-        "lightgbm_with_plan": LightGBMForecaster(FEATURES_WITH_PLAN),
-    }
-
-
-def upper_bound_forecasters() -> dict[str, Forecaster]:
-    uncalibrated: dict[str, Forecaster] = {
-        "persistence_upper": PersistenceWithMargin(UPPER_BOUND_COVERAGE),
-        "persistence_hourly_upper": PersistenceWithHourlyMargin(UPPER_BOUND_COVERAGE),
-        "lightgbm_upper": LightGBMForecaster(FEATURES_WITH_PLAN, quantile=UPPER_BOUND_COVERAGE),
-    }
-    return {
-        name: CoverageCalibrated(upper_bound, UPPER_BOUND_COVERAGE)
-        for name, upper_bound in uncalibrated.items()
-    }
-
-
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description="基準の予測と LightGBM を後半 1 年のローリング検証で評価する"
@@ -60,8 +39,24 @@ def main(argv: list[str] | None = None) -> None:
     for transformer in TRANSFORMERS:
         frame = mask_unreliable_values(load_hourly(args.data_dir / f"ETTh{transformer}.csv"))
         folds = monthly_folds(pd.DatetimeIndex(frame.index))
-        points = point_forecasters()
-        uppers = upper_bound_forecasters()
+        points: dict[str, Forecaster] = {
+            "persistence": Persistence(),
+            "previous_day": PreviousDay(),
+            "lightgbm_without_plan": LightGBMForecaster(FEATURES_WITHOUT_PLAN),
+            "lightgbm_with_plan": LightGBMForecaster(FEATURES_WITH_PLAN),
+        }
+        uppers: dict[str, Forecaster] = {
+            "persistence_upper": CoverageCalibrated(
+                PersistenceWithMargin(UPPER_BOUND_COVERAGE), UPPER_BOUND_COVERAGE
+            ),
+            "persistence_hourly_upper": CoverageCalibrated(
+                PersistenceWithHourlyMargin(UPPER_BOUND_COVERAGE), UPPER_BOUND_COVERAGE
+            ),
+            "lightgbm_upper": CoverageCalibrated(
+                LightGBMForecaster(FEATURES_WITH_PLAN, quantile=UPPER_BOUND_COVERAGE),
+                UPPER_BOUND_COVERAGE,
+            ),
+        }
         point_results = backtest(frame, points, folds)
         upper_results = backtest(frame, uppers, folds)
         if args.output_dir is not None:
