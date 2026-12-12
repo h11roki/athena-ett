@@ -5,6 +5,7 @@ import pandas as pd
 
 from ett_forecast.dataset import HORIZONS
 from ett_forecast.features import CURRENT_TARGET, LOOKBACK_HOURS, TARGET_CHANGE, build_rows
+from ett_forecast.quantiles import validated_quantile
 
 NUM_BOOST_ROUND = 300
 LEARNING_RATE = 0.05
@@ -13,15 +14,17 @@ MIN_DATA_IN_LEAF = 50
 
 
 class LightGBMForecaster:
-    def __init__(self, feature_columns: Sequence[str]) -> None:
+    def __init__(self, feature_columns: Sequence[str], quantile: float = 0.5) -> None:
         self.feature_columns = list(feature_columns)
+        self.quantile = validated_quantile(quantile)
         self.model: lgb.Booster | None = None
 
     def fit(self, history: pd.DataFrame) -> None:
         rows = build_rows(history, HORIZONS)
         usable = rows[rows[TARGET_CHANGE].notna() & rows[CURRENT_TARGET].notna()]
         parameters = {
-            "objective": "l1",
+            "objective": "quantile",
+            "alpha": self.quantile,
             "learning_rate": LEARNING_RATE,
             "num_leaves": NUM_LEAVES,
             "min_data_in_leaf": MIN_DATA_IN_LEAF,

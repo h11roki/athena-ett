@@ -1,6 +1,7 @@
 import pandas as pd
 
-from ett_forecast.dataset import HOURS_PER_DAY, TARGET_COLUMN
+from ett_forecast.dataset import HORIZONS, HOURS_PER_DAY, TARGET_COLUMN
+from ett_forecast.quantiles import validated_quantile
 
 
 class Persistence:
@@ -29,6 +30,64 @@ class PreviousDay:
                 horizon: target.reindex(
                     origins + pd.Timedelta(hours=horizon - HOURS_PER_DAY)
                 ).to_numpy()
+                for horizon in horizons
+            },
+            index=origins,
+        )
+
+
+class PersistenceWithMargin:
+    def __init__(self, quantile: float) -> None:
+        self.quantile = validated_quantile(quantile)
+        self.margins: dict[int, float] = {}
+
+    def fit(self, history: pd.DataFrame) -> None:
+        target = history[TARGET_COLUMN]
+        self.margins = {
+            horizon: float((target.shift(-horizon) - target).quantile(self.quantile))
+            for horizon in HORIZONS
+        }
+
+    def predict(
+        self, frame: pd.DataFrame, origins: pd.DatetimeIndex, horizons: tuple[int, ...]
+    ) -> pd.DataFrame:
+        if not set(horizons) <= set(self.margins):
+            raise ValueError(f"fit で余裕を求めていない予測の範囲がある: {horizons}")
+        current = frame[TARGET_COLUMN].reindex(origins).to_numpy()
+        return pd.DataFrame(
+            {horizon: current + self.margins[horizon] for horizon in horizons}, index=origins
+        )
+
+
+class PersistenceWithHourlyMargin:
+    def __init__(self, quantile: float) -> None:
+        self.quantile = validated_quantile(quantile)
+        self.margins = pd.DataFrame()
+
+    def fit(self, history: pd.DataFrame) -> None:
+        target = history[TARGET_COLUMN]
+        index = pd.DatetimeIndex(target.index)
+        self.margins = pd.DataFrame(
+            {
+                horizon: (target.shift(-horizon) - target)
+                .groupby((index + pd.Timedelta(hours=horizon)).hour)
+                .quantile(self.quantile)
+                for horizon in HORIZONS
+            }
+        ).reindex(range(HOURS_PER_DAY))
+
+    def predict(
+        self, frame: pd.DataFrame, origins: pd.DatetimeIndex, horizons: tuple[int, ...]
+    ) -> pd.DataFrame:
+        if not set(horizons) <= set(self.margins.columns):
+            raise ValueError(f"fit で余裕を求めていない予測の範囲がある: {horizons}")
+        current = frame[TARGET_COLUMN].reindex(origins).to_numpy()
+        return pd.DataFrame(
+            {
+                horizon: current
+                + self.margins[horizon]
+                .reindex((origins + pd.Timedelta(hours=horizon)).hour)
+                .to_numpy()
                 for horizon in horizons
             },
             index=origins,
