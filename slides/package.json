@@ -1,0 +1,12 @@
+{
+  "name": "athena-ett-slides",
+  "private": true,
+  "description": "PoC 報告スライドを作る",
+  "scripts": {
+    "build": "node build_deck.js && zip -dq report.pptx '*/'",
+    "pdf": "soffice --headless --convert-to pdf report.pptx"
+  },
+  "dependencies": {
+    "pptxgenjs": "3.12.0"
+  }
+}
