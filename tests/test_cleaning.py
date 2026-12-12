@@ -1,7 +1,4 @@
-import math
-
 import pandas as pd
-import pytest
 
 from ett_forecast.cleaning import mask_unreliable_values
 from ett_forecast.dataset import LOAD_COLUMNS, TARGET_COLUMN
@@ -66,25 +63,45 @@ def test_keeps_load_constant_for_less_than_a_day() -> None:
     assert masked["MUFL"].notna().all()
 
 
-@pytest.mark.parametrize(("hours", "masked_expected"), [(12, True), (11, False)])
-def test_masks_target_stuck_for_twelve_hours_or_more(hours: int, masked_expected: bool) -> None:
+def test_masks_target_stuck_for_twelve_hours() -> None:
     frame = hourly_frame(72)
-    frame.loc[frame.index[5 : 5 + hours], TARGET_COLUMN] = 30.53
+    frame.loc[frame.index[5:17], TARGET_COLUMN] = 30.53
 
     masked = mask_unreliable_values(frame)
 
-    assert masked[TARGET_COLUMN].iloc[5 : 5 + hours].isna().all() == masked_expected
+    assert masked[TARGET_COLUMN].iloc[5:17].isna().all()
+    assert masked[TARGET_COLUMN].drop(frame.index[5:17]).notna().all()
 
 
-def test_masks_single_hour_target_spike_and_keeps_its_neighbors() -> None:
+def test_keeps_target_constant_for_eleven_hours() -> None:
+    frame = hourly_frame(72)
+    frame.loc[frame.index[5:16], TARGET_COLUMN] = 30.53
+
+    masked = mask_unreliable_values(frame)
+
+    assert masked[TARGET_COLUMN].notna().all()
+
+
+def test_does_not_extend_filled_day_into_matching_hours_of_the_previous_day() -> None:
+    frame = hourly_frame(72)
+    filled_day = pd.DatetimeIndex(frame.index).normalize() == pd.Timestamp("2016-07-31")
+    previous_evening = frame.index[21:24]
+    frame.loc[filled_day] = frame.loc[filled_day].iloc[0].to_numpy()
+    frame.loc[previous_evening] = frame.loc[filled_day].iloc[0].to_numpy()
+
+    masked = mask_unreliable_values(frame)
+
+    assert masked.loc[previous_evening].notna().all().all()
+
+
+def test_masks_whole_row_at_single_hour_target_spike() -> None:
     frame = hourly_frame(72)
     frame.loc[frame.index[20], TARGET_COLUMN] = frame[TARGET_COLUMN].iloc[20] - 20.0
 
     masked = mask_unreliable_values(frame)
 
-    assert math.isnan(masked[TARGET_COLUMN].iloc[20])
-    assert masked[TARGET_COLUMN].drop(frame.index[20]).notna().all()
-    assert masked[list(LOAD_COLUMNS)].notna().all().all()
+    assert masked.iloc[20].isna().all()
+    assert masked.drop(frame.index[20]).notna().all().all()
 
 
 def test_keeps_step_change_that_does_not_come_back() -> None:
