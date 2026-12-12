@@ -1,8 +1,7 @@
 import pandas as pd
 
-from ett_forecast.dataset import LOAD_COLUMNS, TARGET_COLUMN
+from ett_forecast.dataset import HOURS_PER_DAY, LOAD_COLUMNS, TARGET_COLUMN
 
-HOURS_PER_DAY = 24
 STUCK_LOAD_MIN_HOURS = 24
 STUCK_TARGET_MIN_HOURS = 12
 TARGET_SPIKE_MIN_DEGREES = 8.0
