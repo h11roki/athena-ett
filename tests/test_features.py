@@ -87,3 +87,9 @@ def test_features_do_not_depend_on_target_after_origin() -> None:
         original[original.index == origin][FEATURES_WITH_PLAN],
         after_change[after_change.index == origin][FEATURES_WITH_PLAN],
     )
+
+
+@pytest.mark.parametrize("horizons", [(25,), (0,), ()], ids=["beyond_a_day", "zero", "empty"])
+def test_rejects_horizons_outside_one_day(horizons: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError, match="1〜24 時間先"):
+        build_rows(hourly_frame(48), horizons)
