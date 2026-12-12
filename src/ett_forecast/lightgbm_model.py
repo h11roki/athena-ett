@@ -13,15 +13,19 @@ MIN_DATA_IN_LEAF = 50
 
 
 class LightGBMForecaster:
-    def __init__(self, feature_columns: Sequence[str]) -> None:
+    def __init__(self, feature_columns: Sequence[str], quantile: float = 0.5) -> None:
+        if not 0 < quantile < 1:
+            raise ValueError(f"分位点は 0 と 1 の間でなければならない: {quantile}")
         self.feature_columns = list(feature_columns)
+        self.quantile = quantile
         self.model: lgb.Booster | None = None
 
     def fit(self, history: pd.DataFrame) -> None:
         rows = build_rows(history, HORIZONS)
         usable = rows[rows[TARGET_CHANGE].notna() & rows[CURRENT_TARGET].notna()]
         parameters = {
-            "objective": "l1",
+            "objective": "quantile",
+            "alpha": self.quantile,
             "learning_rate": LEARNING_RATE,
             "num_leaves": NUM_LEAVES,
             "min_data_in_leaf": MIN_DATA_IN_LEAF,
