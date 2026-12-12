@@ -15,17 +15,16 @@ const COLOR = {
   white: "FFFFFF",
   accent: "285CFF",
   accentLight: "7193FE",
-  accentPale: "9FB6FF",
+  cyan: "1BA3C6",
   coverText: "DEE6FE",
   gray: "9C9C9E",
   muted: "4E5052",
-  faint: "9C9C9E",
   grid: "E2E2E3",
   accentTint: "D7E5FF",
 };
 const SERIES = {
   persistence: { name: "今の油温が続く", color: COLOR.gray },
-  previous_day: { name: "前日同時刻", color: COLOR.accentPale },
+  previous_day: { name: "前日同時刻", color: COLOR.cyan },
   lightgbm_without_plan: { name: "LightGBM（計画負荷なし）", color: COLOR.navy },
   lightgbm_with_plan: { name: "LightGBM（計画負荷あり）", color: COLOR.accent },
   persistence_upper: { name: "今の油温＋一定の余裕", color: COLOR.gray },
@@ -107,9 +106,9 @@ pres.defineSlideMaster({
   objects: [
     { placeholder: { options: { name: "section", type: "body", x: 0.6, y: 0.32, w: 12.1, h: 0.36, fontSize: 12, bold: true, color: COLOR.accent, valign: "middle", margin: 0 }, text: "" } },
     { placeholder: { options: { name: "title", type: "title", x: 0.6, y: 0.72, w: 12.1, h: 1.05, fontSize: 24, bold: true, color: COLOR.ink, align: "left", valign: "top", margin: 0 }, text: "" } },
-    { text: { text: "ETT 油温予測 PoC", options: { x: 0.6, y: 7.02, w: 6, h: 0.3, fontSize: 10, color: COLOR.faint, margin: 0 } } },
+    { text: { text: "ETT 油温予測 PoC", options: { x: 0.6, y: 7.02, w: 6, h: 0.3, fontSize: 10, color: COLOR.gray, margin: 0 } } },
   ],
-  slideNumber: { x: 12.1, y: 7.02, w: 0.6, h: 0.3, fontSize: 10, color: COLOR.faint, align: "right" },
+  slideNumber: { x: 12.1, y: 7.02, w: 0.6, h: 0.3, fontSize: 10, color: COLOR.gray, align: "right" },
 });
 
 function contentSlide(section, sectionTitle, message) {
