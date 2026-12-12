@@ -9,7 +9,11 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "ipykernel>=7.4.0",
+    "matplotlib>=3.9",
     "mypy>=1.13",
+    "nbconvert>=7.18.0",
+    "nbformat>=5.11.1",
     "pandas-stubs>=2.2",
     "pytest>=8.3",
     "ruff>=0.8",
