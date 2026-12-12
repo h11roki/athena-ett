@@ -100,3 +100,22 @@ def test_predict_rejects_horizon_beyond_a_day() -> None:
 
     with pytest.raises(ValueError, match="1〜24 時間先"):
         forecaster.predict(frame, pd.DatetimeIndex(frame.index[31 * 24 : 31 * 24 + 1]), (1, 48))
+
+
+def test_upper_quantile_forecast_lies_above_median_forecast() -> None:
+    frame = daily_cycle_frame(40)
+    frame[TARGET_COLUMN] += np.random.default_rng(0).normal(0.0, 1.0, len(frame))
+    median = LightGBMForecaster(FEATURES_WITH_PLAN)
+    upper = LightGBMForecaster(FEATURES_WITH_PLAN, quantile=0.95)
+    median.fit(frame.iloc[: 30 * 24])
+    upper.fit(frame.iloc[: 30 * 24])
+    origins = pd.DatetimeIndex(frame.index[30 * 24 : 38 * 24])
+
+    above = upper.predict(frame, origins, HORIZONS) > median.predict(frame, origins, HORIZONS)
+
+    assert above.to_numpy().mean() > 0.95
+
+
+def test_rejects_quantile_outside_zero_and_one() -> None:
+    with pytest.raises(ValueError, match="0 と 1 の間"):
+        LightGBMForecaster(FEATURES_WITH_PLAN, quantile=1.5)
