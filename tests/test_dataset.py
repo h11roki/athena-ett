@@ -46,6 +46,72 @@ def test_load_hourly_rejects_missing_column(tmp_path: Path) -> None:
         load_hourly(path)
 
 
+def test_load_hourly_rejects_missing_timestamp_column(tmp_path: Path) -> None:
+    path = write_csv(
+        tmp_path,
+        ["2016-07-01 00:00:00,5.8,2.0,1.6,0.5,4.2,1.3,30.5"],
+        header="ts,HUFL,HULL,MUFL,MULL,LUFL,LULL,OT",
+    )
+
+    with pytest.raises(InvalidDatasetError, match="date"):
+        load_hourly(path)
+
+
+def test_load_hourly_rejects_empty_timestamp_hiding_a_gap(tmp_path: Path) -> None:
+    path = write_csv(
+        tmp_path,
+        [
+            "2016-07-01 00:00:00,5.8,2.0,1.6,0.5,4.2,1.3,30.5",
+            ",5.7,2.1,1.5,0.4,4.1,1.4,27.8",
+            "2016-07-01 05:00:00,5.6,2.1,1.5,0.4,4.1,1.4,27.0",
+        ],
+    )
+
+    with pytest.raises(InvalidDatasetError, match="時刻が欠けている"):
+        load_hourly(path)
+
+
+def test_load_hourly_rejects_unparsable_timestamp(tmp_path: Path) -> None:
+    path = write_csv(
+        tmp_path,
+        [
+            "2016-07-01 00:00:00,5.8,2.0,1.6,0.5,4.2,1.3,30.5",
+            "notadate,5.7,2.1,1.5,0.4,4.1,1.4,27.8",
+        ],
+    )
+
+    with pytest.raises(InvalidDatasetError, match="読めない時刻"):
+        load_hourly(path)
+
+
+def test_load_hourly_rejects_non_numeric_value(tmp_path: Path) -> None:
+    path = write_csv(
+        tmp_path,
+        [
+            "2016-07-01 00:00:00,5.8,2.0,1.6,0.5,4.2,1.3,30.5",
+            "2016-07-01 01:00:00,5.7,2.1,1.5,0.4,4.1,1.4,abc",
+        ],
+    )
+
+    with pytest.raises(InvalidDatasetError, match="数値でない"):
+        load_hourly(path)
+
+
+def test_load_hourly_ignores_missing_value_in_unused_column(tmp_path: Path) -> None:
+    path = write_csv(
+        tmp_path,
+        [
+            "2016-07-01 00:00:00,5.8,2.0,1.6,0.5,4.2,1.3,30.5,",
+            "2016-07-01 01:00:00,5.7,2.1,1.5,0.4,4.1,1.4,27.8,",
+        ],
+        header=f"{HEADER},extra",
+    )
+
+    frame = load_hourly(path)
+
+    assert list(frame.columns) == [*LOAD_COLUMNS, TARGET_COLUMN]
+
+
 def test_load_hourly_rejects_header_only_file(tmp_path: Path) -> None:
     path = write_csv(tmp_path, [])
 
