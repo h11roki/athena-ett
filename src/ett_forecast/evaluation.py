@@ -1,5 +1,6 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Protocol
 
 import pandas as pd
 
@@ -8,6 +9,14 @@ from ett_forecast.dataset import TARGET_COLUMN
 HORIZONS = tuple(range(1, 25))
 EVALUATION_MONTHS = pd.period_range("2017-07", "2018-06", freq="M")
 HIGH_TEMPERATURE_QUANTILE = 0.9
+
+
+class Forecaster(Protocol):
+    def fit(self, history: pd.DataFrame) -> None: ...
+
+    def predict(
+        self, frame: pd.DataFrame, origins: pd.DatetimeIndex, horizons: tuple[int, ...]
+    ) -> pd.DataFrame: ...
 
 
 @dataclass(frozen=True)
@@ -19,9 +28,6 @@ class Fold:
     @property
     def train_end(self) -> pd.Timestamp:
         return self.month.start_time
-
-
-Forecaster = Callable[[pd.DataFrame, Fold], pd.DataFrame]
 
 
 class InvalidForecastError(ValueError):
@@ -45,9 +51,11 @@ def backtest(
     target = frame[TARGET_COLUMN]
     fold_results = []
     for fold in folds:
+        history = frame[frame.index < fold.train_end]
         predictions = {}
         for name, forecaster in forecasters.items():
-            forecast = forecaster(frame, fold)
+            forecaster.fit(history)
+            forecast = forecaster.predict(frame, fold.origins, fold.horizons)
             if not (
                 forecast.index.equals(fold.origins)
                 and forecast.columns.equals(pd.Index(fold.horizons))
@@ -63,12 +71,8 @@ def backtest(
     return pd.concat(fold_results, ignore_index=True)[columns]
 
 
-def comparable_rows(results: pd.DataFrame, methods: list[str]) -> pd.DataFrame:
-    return results.dropna(subset=["actual", *methods])
-
-
 def mae_by_horizon(results: pd.DataFrame, methods: list[str]) -> pd.DataFrame:
-    rows = comparable_rows(results, methods)
+    rows = results.dropna(subset=["actual", *methods])
     errors = rows[methods].sub(rows["actual"], axis=0).abs()
     return errors.groupby(rows["horizon"]).mean()
 

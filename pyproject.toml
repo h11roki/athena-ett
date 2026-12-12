@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "ETT のオイル温度予測 PoC"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "pandas>=2.2",
+    "pandas>=3.0",
 ]
 
 [dependency-groups]
