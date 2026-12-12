@@ -4,13 +4,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from ett_forecast.cleaning import mask_unreliable_values
-from ett_forecast.dataset import TARGET_COLUMN, load_hourly
-from ett_forecast.evaluation import (
-    high_temperature_threshold,
-    mae_by_horizon,
-    upper_bound_summary,
-)
+from ett_forecast.cleaning import filled_days, mask_unreliable_values
+from ett_forecast.dataset import HOURS_PER_DAY, TARGET_COLUMN, load_hourly
+from ett_forecast.evaluation import mae_by_horizon, upper_bound_summary
 
 TRANSFORMERS = (1, 2)
 POINT_METHODS = ["persistence", "previous_day", "lightgbm_without_plan", "lightgbm_with_plan"]
@@ -19,6 +15,10 @@ PROFILE_COLUMNS = [TARGET_COLUMN, "HUFL"]
 QUARTER_HOUR_WINDOWS = {
     "glitch": (2, "2017-05-10 11:00", "2017-05-10 15:00"),
     "dip": (1, "2016-07-14 16:00", "2016-07-14 20:00"),
+}
+CITED = {
+    "max_anomaly_correlation": {"value": 0.12, "source": "notebooks/01_eda.ipynb 7 節"},
+    "winter_bias_with_absolute_levels": {"value": 1.65, "source": "ADR 0008"},
 }
 
 
@@ -30,16 +30,18 @@ def transformer_summary(
     profile = masked[PROFILE_COLUMNS].groupby(hour).mean()
     standardized = (profile - profile.mean()) / profile.std()
     monthly = masked[TARGET_COLUMN].resample("MS").mean()
+    filled_hours = int(filled_days(raw).sum())
 
     points = pd.read_csv(results_dir / f"point_ETTh{transformer}.csv")
     uppers = pd.read_csv(results_dir / f"upper_ETTh{transformer}.csv")
-    threshold = high_temperature_threshold(masked)
     upper = upper_bound_summary(uppers, UPPER_METHODS)
     margin = pd.DataFrame(upper.xs("margin", axis=1, level=0))
     coverage = pd.DataFrame(upper.xs("coverage", axis=1, level=0))
     return {
         "masked_target_hours": int(masked[TARGET_COLUMN].isna().sum()),
         "hours": len(masked),
+        "filled_hours": filled_hours,
+        "filled_days": filled_hours // HOURS_PER_DAY,
         "hourly_profile": {
             column: standardized[column].round(3).tolist() for column in PROFILE_COLUMNS
         },
@@ -51,12 +53,7 @@ def transformer_summary(
             "second_year": monthly["2017-07":"2018-06"].round(2).tolist(),
         },
         "mae": mae_by_horizon(points, POINT_METHODS).round(3).to_dict(orient="list"),
-        "high_temperature_threshold": round(threshold, 1),
-        "high_temperature_mae": mae_by_horizon(points[points["actual"] >= threshold], POINT_METHODS)
-        .round(3)
-        .to_dict(orient="list"),
         "upper_margin": margin.round(3).to_dict(orient="list"),
-        "upper_coverage": coverage.round(4).to_dict(orient="list"),
         "upper_mean_coverage": coverage.mean().round(4).to_dict(),
     }
 
@@ -68,6 +65,7 @@ def quarter_hour_window(
     window = frame.loc[start:end, TARGET_COLUMN]
     return {
         "transformer": transformer,
+        "date": pd.Timestamp(start).strftime("%Y-%m-%d"),
         "labels": pd.DatetimeIndex(window.index).strftime("%H:%M").tolist(),
         "values": window.round(2).tolist(),
     }
@@ -91,9 +89,10 @@ def main(argv: list[str] | None = None) -> None:
             name: quarter_hour_window(args.data_dir, transformer, start, end)
             for name, (transformer, start, end) in QUARTER_HOUR_WINDOWS.items()
         },
+        "cited": CITED,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(deck, ensure_ascii=False, indent=1))
+    args.output.write_text(json.dumps(deck, ensure_ascii=False, indent=1, allow_nan=False))
 
 
 if __name__ == "__main__":
