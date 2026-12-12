@@ -104,6 +104,20 @@ def test_calibration_fits_without_last_days_and_reaches_coverage_on_them() -> No
     assert covered.mean() == pytest.approx(0.95, abs=0.01)
 
 
+def test_calibration_rejects_history_shorter_than_calibration_window() -> None:
+    with pytest.raises(ValueError, match="より前の履歴が無い"):
+        CoverageCalibrated(RecordingPersistence(), 0.95).fit(noisy_frame(CALIBRATION_DAYS - 1))
+
+
+def test_calibrated_predict_before_fit_is_rejected() -> None:
+    frame = noisy_frame(10)
+
+    with pytest.raises(ValueError, match="補正量を求めていない"):
+        CoverageCalibrated(RecordingPersistence(), 0.95).predict(
+            frame, pd.DatetimeIndex(frame.index[:1]), (1,)
+        )
+
+
 def test_calibration_rejects_coverage_outside_zero_and_one() -> None:
     with pytest.raises(ValueError, match="0 と 1 の間"):
         CoverageCalibrated(RecordingPersistence(), 0.0)

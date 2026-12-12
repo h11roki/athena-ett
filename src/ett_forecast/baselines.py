@@ -1,6 +1,7 @@
 import pandas as pd
 
 from ett_forecast.dataset import HORIZONS, HOURS_PER_DAY, TARGET_COLUMN
+from ett_forecast.quantiles import validated_quantile
 
 
 class Persistence:
@@ -35,15 +36,9 @@ class PreviousDay:
         )
 
 
-def _validated_quantile(quantile: float) -> float:
-    if not 0 < quantile < 1:
-        raise ValueError(f"分位点は 0 と 1 の間でなければならない: {quantile}")
-    return quantile
-
-
 class PersistenceWithMargin:
     def __init__(self, quantile: float) -> None:
-        self.quantile = _validated_quantile(quantile)
+        self.quantile = validated_quantile(quantile)
         self.margins: dict[int, float] = {}
 
     def fit(self, history: pd.DataFrame) -> None:
@@ -66,7 +61,7 @@ class PersistenceWithMargin:
 
 class PersistenceWithHourlyMargin:
     def __init__(self, quantile: float) -> None:
-        self.quantile = _validated_quantile(quantile)
+        self.quantile = validated_quantile(quantile)
         self.margins = pd.DataFrame()
 
     def fit(self, history: pd.DataFrame) -> None:

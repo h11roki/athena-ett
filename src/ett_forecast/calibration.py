@@ -2,22 +2,24 @@ import pandas as pd
 
 from ett_forecast.dataset import HORIZONS, TARGET_COLUMN
 from ett_forecast.evaluation import Forecaster
+from ett_forecast.quantiles import validated_quantile
 
 CALIBRATION_DAYS = 60
 
 
 class CoverageCalibrated:
     def __init__(self, upper_bound: Forecaster, coverage: float) -> None:
-        if not 0 < coverage < 1:
-            raise ValueError(f"被覆率は 0 と 1 の間でなければならない: {coverage}")
         self.upper_bound = upper_bound
-        self.coverage = coverage
+        self.coverage = validated_quantile(coverage)
         self.offsets: dict[int, float] = {}
 
     def fit(self, history: pd.DataFrame) -> None:
         calibration_start = history.index.max() - pd.Timedelta(days=CALIBRATION_DAYS)
+        training = history[history.index <= calibration_start]
+        if training.empty:
+            raise ValueError(f"補正用の {CALIBRATION_DAYS} 日より前の履歴が無い")
         calibration_origins = pd.DatetimeIndex(history.index[history.index > calibration_start])
-        self.upper_bound.fit(history[history.index <= calibration_start])
+        self.upper_bound.fit(training)
         bounds = self.upper_bound.predict(history, calibration_origins, HORIZONS)
         target = history[TARGET_COLUMN]
         self.offsets = {}
@@ -31,5 +33,7 @@ class CoverageCalibrated:
     def predict(
         self, frame: pd.DataFrame, origins: pd.DatetimeIndex, horizons: tuple[int, ...]
     ) -> pd.DataFrame:
+        if not set(horizons) <= set(self.offsets):
+            raise ValueError(f"fit で補正量を求めていない予測の範囲がある: {horizons}")
         bounds = self.upper_bound.predict(frame, origins, horizons)
         return bounds + pd.Series({horizon: self.offsets[horizon] for horizon in horizons})
