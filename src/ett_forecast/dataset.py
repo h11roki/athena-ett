@@ -8,6 +8,7 @@ LOAD_COLUMNS = ("HUFL", "HULL", "MUFL", "MULL", "LUFL", "LULL")
 TARGET_COLUMN = "OT"
 SAMPLING_INTERVAL = pd.Timedelta(hours=1)
 HOURS_PER_DAY = 24
+HORIZONS = tuple(range(1, HOURS_PER_DAY + 1))
 
 
 class InvalidDatasetError(ValueError):

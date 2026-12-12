@@ -4,9 +4,8 @@ from typing import Protocol
 
 import pandas as pd
 
-from ett_forecast.dataset import TARGET_COLUMN
+from ett_forecast.dataset import HORIZONS, TARGET_COLUMN
 
-HORIZONS = tuple(range(1, 25))
 EVALUATION_MONTHS = pd.period_range("2017-07", "2018-06", freq="M")
 HIGH_TEMPERATURE_QUANTILE = 0.9
 
