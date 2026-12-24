@@ -8,3 +8,4 @@ __pycache__/
 .claude/worktrees/
 results/
 slides/node_modules/
+CLAUDE.local.md
