@@ -70,8 +70,15 @@ def main(argv: list[str] | None = None) -> None:
         print(
             mae_by_horizon(point_results, list(points)).loc[REPORTED_HORIZONS].round(2).to_string()
         )
+        scored = high.dropna(subset=["actual", *points]).groupby("horizon").size().rename("count")
         print(f"Transformer {transformer}: MAE [degC] where actual >= {threshold:.1f}")
-        print(mae_by_horizon(high, list(points)).loc[REPORTED_HORIZONS].round(2).to_string())
+        print(
+            mae_by_horizon(high, list(points))
+            .round(2)
+            .join(scored)
+            .loc[REPORTED_HORIZONS]
+            .to_string()
+        )
         print(f"Transformer {transformer}: {UPPER_BOUND_COVERAGE:.0%} upper bound")
         summary = upper_bound_summary(upper_results, list(uppers)).loc[REPORTED_HORIZONS]
         print(summary.round(3).to_string())

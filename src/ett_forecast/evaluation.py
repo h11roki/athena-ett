@@ -2,12 +2,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
+import numpy as np
 import pandas as pd
 
 from ett_forecast.dataset import HORIZONS, TARGET_COLUMN
 
 EVALUATION_MONTHS = pd.period_range("2017-07", "2018-06", freq="M")
 HIGH_TEMPERATURE_QUANTILE = 0.9
+BOOTSTRAP_SAMPLES = 2000
+BOOTSTRAP_INTERVAL = (0.025, 0.975)
 
 
 class Forecaster(Protocol):
@@ -87,6 +90,24 @@ def upper_bound_summary(results: pd.DataFrame, methods: list[str]) -> pd.DataFra
         },
         axis=1,
     )
+
+
+def margin_at_coverage(results: pd.DataFrame, methods: list[str], coverage: float) -> pd.DataFrame:
+    rows = results.dropna(subset=["actual", *methods])
+    margins = rows[methods].sub(rows["actual"], axis=0).groupby(rows["horizon"])
+    return margins.mean() - margins.quantile(1 - coverage)
+
+
+def weekly_bootstrap_interval(difference: pd.Series, results: pd.DataFrame) -> pd.DataFrame:
+    week = results["origin"].dt.to_period("W").rename("week")
+    weekly = difference.groupby([results["horizon"], week]).agg(["sum", "count"])
+    totals = weekly["sum"].unstack("week", fill_value=0)
+    counts = weekly["count"].unstack("week", fill_value=0)
+    weeks = totals.shape[1]
+    drawn = np.random.default_rng(0).integers(0, weeks, size=(BOOTSTRAP_SAMPLES, weeks))
+    means = totals.to_numpy()[:, drawn].sum(axis=2) / counts.to_numpy()[:, drawn].sum(axis=2)
+    low, high = np.quantile(means, BOOTSTRAP_INTERVAL, axis=1)
+    return pd.DataFrame({"low": low, "high": high}, index=totals.index)
 
 
 def high_temperature_threshold(frame: pd.DataFrame) -> float:
