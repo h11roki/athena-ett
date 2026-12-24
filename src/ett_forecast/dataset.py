@@ -9,6 +9,7 @@ TARGET_COLUMN = "OT"
 SAMPLING_INTERVAL = pd.Timedelta(hours=1)
 HOURS_PER_DAY = 24
 HORIZONS = tuple(range(1, HOURS_PER_DAY + 1))
+TRANSFORMERS = (1, 2)
 
 
 class InvalidDatasetError(ValueError):
