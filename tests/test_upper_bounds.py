@@ -10,6 +10,7 @@ from ett_forecast.evaluation import (
     margin_at_coverage,
     upper_bound_summary,
     weekly_bootstrap_interval,
+    weekly_bootstrap_margin_interval,
 )
 
 
@@ -208,3 +209,26 @@ def test_weekly_bootstrap_interval_contains_mean_and_reflects_weekly_variation()
 
     assert steady_interval.to_numpy() == pytest.approx(np.array([[-1.0, -1.0]]))
     assert varying_interval["low"].iloc[0] < 0 < varying_interval["high"].iloc[0]
+
+
+def test_margin_interval_ignores_offsets_and_reflects_the_difference_in_spread() -> None:
+    origins = pd.date_range("2017-07-03", periods=20 * 7 * 24, freq="h")
+    noise = np.random.default_rng(1).normal(size=len(origins))
+    results = pd.DataFrame(
+        {
+            "origin": origins,
+            "horizon": 1,
+            "actual": 0.0,
+            "wide": 3 * noise,
+            "wide_but_high": 3 * noise + 5.0,
+            "tight": noise,
+        }
+    )
+
+    offset_only = weekly_bootstrap_margin_interval(results, "wide", "wide_but_high", 0.95).loc[1]
+    narrower = weekly_bootstrap_margin_interval(results, "wide", "tight", 0.95).loc[1]
+    observed = margin_at_coverage(results, ["wide", "tight"], 0.95).loc[1]
+
+    assert offset_only.to_numpy() == pytest.approx([0.0, 0.0])
+    assert narrower["low"] < observed["tight"] - observed["wide"] < narrower["high"]
+    assert narrower["high"] < 0

@@ -6,27 +6,30 @@ import numpy as np
 import pandas as pd
 
 from ett_forecast.cleaning import filled_days, mask_unreliable_values
-from ett_forecast.dataset import HOURS_PER_DAY, TARGET_COLUMN, load_hourly
+from ett_forecast.dataset import HOURS_PER_DAY, TARGET_COLUMN, TRANSFORMERS, load_hourly
 from ett_forecast.evaluation import (
+    UPPER_BOUND_COVERAGE,
     high_temperature_threshold,
     mae_by_horizon,
     margin_at_coverage,
     upper_bound_summary,
     weekly_bootstrap_interval,
+    weekly_bootstrap_margin_interval,
 )
 
-TRANSFORMERS = (1, 2)
+POINT_BASELINES = ["persistence", "previous_day"]
 POINT_METHODS = [
-    "persistence",
-    "previous_day",
+    *POINT_BASELINES,
     "lightgbm_without_load",
     "lightgbm_without_plan",
     "lightgbm_with_plan",
 ]
-UPPER_METHODS = ["persistence_upper", "persistence_hourly_upper", "lightgbm_upper"]
+HOURLY_RULE = "persistence_hourly_upper"
+FORECAST = "lightgbm_upper"
+UPPER_METHODS = ["persistence_upper", HOURLY_RULE, FORECAST]
 PROFILE_COLUMNS = [TARGET_COLUMN, "HUFL"]
 AFTERNOON = (12, 17)
-COVERAGE = 0.95
+MONTHLY_COVERAGE_HORIZON = 6
 STRICTER_COVERAGE = 0.99
 DIGITS = 6
 QUARTER_HOUR_WINDOWS = {
@@ -36,7 +39,12 @@ QUARTER_HOUR_WINDOWS = {
 CITED = {
     "strongest_anomaly_correlation": {"value": -0.12, "source": "notebooks/01_eda.ipynb 7 節"},
     "winter_bias_with_absolute_levels": {"value": 1.65, "source": "ADR 0008"},
-    "one_hour_mae_by_design": {"pooled": 1.13, "per_horizon": 0.41, "source": "ADR 0010"},
+    "one_hour_mae_by_design": {
+        "persistence": 0.94,
+        "pooled": 1.12,
+        "per_horizon": 0.40,
+        "source": "ADR 0010",
+    },
 }
 
 
@@ -76,12 +84,16 @@ def dataset_summary(raw: pd.DataFrame, masked: pd.DataFrame) -> dict[str, object
 def point_summary(points: pd.DataFrame, high_temperature: float) -> dict[str, object]:
     scored = points.dropna(subset=["actual", *POINT_METHODS])
     errors = scored[POINT_METHODS].sub(scored["actual"], axis=0).abs()
-    plan_effect = errors["lightgbm_with_plan"] - errors["lightgbm_without_plan"]
     load_effect = errors["lightgbm_with_plan"] - errors["lightgbm_without_load"]
     hot = scored[scored["actual"] >= high_temperature]
     return {
         "mae": by_horizon(mae_by_horizon(scored, POINT_METHODS)),
-        "plan_effect_interval": by_horizon(weekly_bootstrap_interval(plan_effect, scored)),
+        "baseline_difference_interval": {
+            baseline: by_horizon(
+                weekly_bootstrap_interval(errors["lightgbm_with_plan"] - errors[baseline], scored)
+            )
+            for baseline in POINT_BASELINES
+        },
         "load_effect_interval": by_horizon(weekly_bootstrap_interval(load_effect, scored)),
         "high_temperature": {
             "threshold": round(high_temperature, 1),
@@ -94,36 +106,41 @@ def point_summary(points: pd.DataFrame, high_temperature: float) -> dict[str, ob
 def upper_summary(uppers: pd.DataFrame) -> dict[str, object]:
     scored = uppers.dropna(subset=["actual", *UPPER_METHODS])
     summary = upper_bound_summary(scored, UPPER_METHODS)
-    margin = pd.DataFrame(summary.xs("margin", axis=1, level=0))
-    coverage = pd.DataFrame(summary.xs("coverage", axis=1, level=0))
-    saving = scored["lightgbm_upper"] - scored["persistence_hourly_upper"]
+    difference = scored[FORECAST] - scored[HOURLY_RULE]
     in_afternoon = scored["target_time"].dt.hour.between(*AFTERNOON)
-    afternoon = scored[in_afternoon]
-    afternoon_summary = upper_bound_summary(afternoon, UPPER_METHODS)
-    other_summary = upper_bound_summary(scored[~in_afternoon], UPPER_METHODS)
-    switched = scored["lightgbm_upper"].where(~in_afternoon, scored["persistence_hourly_upper"])
-    switched_summary = upper_bound_summary(scored.assign(switched=switched), ["switched"])
+    switched = scored[FORECAST].where(~in_afternoon, scored[HOURLY_RULE])
+    switched_margin = (switched - scored["actual"]).groupby(scored["horizon"]).mean()
     return {
-        "upper_margin": by_horizon(margin),
-        "upper_coverage": by_horizon(coverage),
-        "margin_difference_interval": by_horizon(weekly_bootstrap_interval(saving, scored)),
+        "upper_margin": by_horizon(pd.DataFrame(summary["margin"])),
+        "upper_coverage": by_horizon(pd.DataFrame(summary["coverage"])),
+        "margin_difference_interval": by_horizon(weekly_bootstrap_interval(difference, scored)),
         "margin_at_stricter_coverage": by_horizon(
             margin_at_coverage(scored, UPPER_METHODS, STRICTER_COVERAGE)
         ),
-        "afternoon": {
-            "upper_coverage": by_horizon(
-                pd.DataFrame(afternoon_summary.xs("coverage", axis=1, level=0))
-            ),
-            "margin_at_same_coverage": by_horizon(
-                margin_at_coverage(afternoon, UPPER_METHODS, COVERAGE)
-            ),
-        },
+        "afternoon": afternoon_summary(scored[in_afternoon]),
         "outside_afternoon_coverage": by_horizon(
-            pd.DataFrame(other_summary.xs("coverage", axis=1, level=0))
+            pd.DataFrame(upper_bound_summary(scored[~in_afternoon], UPPER_METHODS)["coverage"])
         ),
-        "hourly_rule_in_afternoon_margin": switched_summary["margin", "switched"]
-        .round(DIGITS)
-        .tolist(),
+        "hourly_rule_in_afternoon_margin": switched_margin.round(DIGITS).tolist(),
+    }
+
+
+def afternoon_summary(afternoon: pd.DataFrame) -> dict[str, object]:
+    near = afternoon[afternoon["horizon"] == MONTHLY_COVERAGE_HORIZON]
+    coverage = pd.DataFrame(upper_bound_summary(afternoon, UPPER_METHODS)["coverage"])
+    covered = near[UPPER_METHODS].ge(near["actual"], axis=0).astype(float)
+    return {
+        "upper_coverage": by_horizon(coverage),
+        "monthly_coverage": {
+            "horizon": MONTHLY_COVERAGE_HORIZON,
+            **by_horizon(covered.groupby(near["month"]).mean()),
+        },
+        "margin_at_same_coverage": by_horizon(
+            margin_at_coverage(afternoon, UPPER_METHODS, UPPER_BOUND_COVERAGE)
+        ),
+        "margin_difference_interval": by_horizon(
+            weekly_bootstrap_margin_interval(afternoon, HOURLY_RULE, FORECAST, UPPER_BOUND_COVERAGE)
+        ),
     }
 
 
