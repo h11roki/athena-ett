@@ -122,7 +122,6 @@ def upper_summary(uppers: pd.DataFrame) -> dict[str, object]:
             margin_at_coverage(scored, UPPER_METHODS, STRICTER_COVERAGE)
         ),
         "afternoon": afternoon_summary(scored[in_afternoon]),
-        "outside_afternoon_coverage": coverage_by_horizon(scored[~in_afternoon]),
         "morning_coverage": coverage_by_horizon(scored[hour.between(*MORNING)]),
         "hourly_rule_in_afternoon_margin": switched_margin.round(DIGITS).tolist(),
         "hourly_rule_in_afternoon_difference_interval": by_horizon(

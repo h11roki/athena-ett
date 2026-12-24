@@ -29,12 +29,13 @@ def upper_results_short_only_in_the_afternoon() -> pd.DataFrame:
 
 
 def test_afternoon_is_the_hour_being_forecast_not_the_origin_hour() -> None:
-    summary = upper_summary(upper_results_short_only_in_the_afternoon())
+    afternoon = upper_summary(upper_results_short_only_in_the_afternoon())["afternoon"]
 
-    assert summary["outside_afternoon_coverage"] == {
+    assert isinstance(afternoon, dict)
+    assert afternoon["upper_coverage"] == {
         "persistence_upper": [1.0],
         "persistence_hourly_upper": [1.0],
-        "lightgbm_upper": [1.0],
+        "lightgbm_upper": [0.0],
     }
 
 
