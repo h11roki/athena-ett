@@ -20,7 +20,11 @@ from ett_forecast.evaluation import (
     monthly_folds,
     upper_bound_summary,
 )
-from ett_forecast.features import FEATURES_WITH_PLAN, FEATURES_WITHOUT_PLAN
+from ett_forecast.features import (
+    FEATURES_WITH_PLAN,
+    FEATURES_WITHOUT_LOAD,
+    FEATURES_WITHOUT_PLAN,
+)
 from ett_forecast.lightgbm_model import LightGBMForecaster
 
 TRANSFORMERS = (1, 2)
@@ -42,6 +46,7 @@ def main(argv: list[str] | None = None) -> None:
         points: dict[str, Forecaster] = {
             "persistence": Persistence(),
             "previous_day": PreviousDay(),
+            "lightgbm_without_load": LightGBMForecaster(FEATURES_WITHOUT_LOAD),
             "lightgbm_without_plan": LightGBMForecaster(FEATURES_WITHOUT_PLAN),
             "lightgbm_with_plan": LightGBMForecaster(FEATURES_WITH_PLAN),
         }
