@@ -115,6 +115,7 @@ const strictlyBetterUntil = Math.min(
 const t2PointWinsUntil = beatsBaselinesUntil(T2);
 const t1PlanGains = planGains(T1);
 const t2PlanGains = planGains(T2);
+const loadHurtsUntil = leadingRun((h) => at(T2.load_effect_interval.low, h) > 0);
 const t1BestPlan = t1PlanGains.indexOf(Math.max(...t1PlanGains)) + 1;
 const t2BestPlan = t2PlanGains.indexOf(Math.max(...t2PlanGains)) + 1;
 const largestPlanGain = Math.max(...t1PlanGains, ...t2PlanGains);
@@ -137,6 +138,7 @@ ensure(t2PointWinsUntil >= 12, "変圧器 2 は 12 時間先まで 2 つの基�
 ensure(t1PlanProven[0] === 2 && t1PlanProven.length === 23, "変圧器 1 は 2 時間先から先で計画負荷の改善の区間が 0 を含まない");
 ensure(Math.max(...t2PlanGains.slice(0, 5).map(Math.abs)) < 0.01, "変圧器 2 の 5 時間先までは計画負荷でほぼ変わらない");
 ensure(T2.plan_effect_interval.high.slice(5).filter((high) => high >= 0).length > 9, "変圧器 2 の 6 時間先から先は、計画負荷の改善の区間が 0 を含む時間の方が多い");
+ensure(loadHurtsUntil >= 12, "変圧器 2 は 12 時間先まで、負荷の列を全て外した方が誤差が小さい");
 ensure(t1YearDrops.every((value) => value > 0), "変圧器 1 の 2 年目は全ての月で低い");
 ensure(T1.mean_apparent_power.second_year > T1.mean_apparent_power.first_year, "変圧器 1 の皮相電力は 2 年目の方が大きい");
 ensure(at(T2.afternoon.upper_coverage[FORECAST], 6) < 0.92, "変圧器 2 の午後は上側の見積もりが足りない");
@@ -397,7 +399,7 @@ pres.addSection({ title: "結果" });
   slide.addNotes("良い方の基準とは、何時間先かごとに「今の油温が続く」と「前日同時刻」のうち誤差が小さい方。全ての手法が予測を出せる組だけで比べている。");
 }
 {
-  const slide = contentSlide("結果 ② 計画負荷の効果", "結果", `計画負荷を入れると先の時間ほど誤差が下がるが、\n改善は最大でも ${fixed(largestPlanGain, 1)}℃ にとどまる`);
+  const slide = contentSlide("結果 ② 負荷の効果", "結果", `計画負荷を入れた改善は最大でも ${fixed(largestPlanGain, 1)}℃ で、\n変圧器 2 では負荷の情報が予測の助けになっていない`);
   lineChart(slide, {
     name: "plan effect", x: 0.6, y: 1.95, w: 7.9, h: 4.8, title: "計画負荷を入れたことで下がった MAE（℃）", labels: HORIZON_LABELS,
     series: [
@@ -408,14 +410,14 @@ pres.addSection({ title: "結果" });
   });
   card(slide, "plan card", 8.8, 1.95, 3.93, 4.8, COLOR.panel);
   const effect = (y, label, summary, best, note, color) => {
-    text(slide, label, { x: 9.1, y, w: 3.4, h: 0.35, fontSize: 13, bold: true, color });
+    text(slide, label, { x: 9.1, y, w: 3.4, h: 0.35, fontSize: 12, bold: true, color });
     text(slide, `${fixed(at(summary.mae.lightgbm_without_plan, best))} → ${fixed(at(summary.mae.lightgbm_with_plan, best))}℃`, { x: 9.1, y: y + 0.33, w: 3.4, h: 0.55, fontSize: 24, bold: true, color, valign: "middle" });
     text(slide, note, { x: 9.1, y: y + 0.92, w: 3.4, h: 0.75, fontSize: 12 });
   };
-  effect(2.12, `変圧器 1・${t1BestPlan} 時間先の MAE`, T1, t1BestPlan, `${t1PlanProven[0]} 時間先から先の全てで、差の 95% 区間が 0 を含まない`, COLOR.navy);
-  effect(3.85, `変圧器 2・${t2BestPlan} 時間先の MAE`, T2, t2BestPlan, "5 時間先まではほぼ変わらない。その先も区間が 0 を含む時間が多い", COLOR.accent);
-  text(slide, "季節と時刻を除くと計画負荷と油温の変化の相関が弱かったことと合う。残る誤差は、データに無い外気温や日射による部分が大きいと考えられる。", { x: 9.1, y: 5.62, w: 3.4, h: 1.05, fontSize: 12, color: COLOR.muted });
-  slide.addNotes("差の 95% 区間は、週を単位に再標本化して求めた。計画負荷なしのモデルにも、今と過去の負荷は入っている。");
+  effect(2.12, `変圧器 1・${t1BestPlan} 時間先（計画なし → あり）`, T1, t1BestPlan, `${t1PlanProven[0]} 時間先から先の全てで、差の 95% 区間が 0 を含まない`, COLOR.navy);
+  effect(3.85, `変圧器 2・${t2BestPlan} 時間先（計画なし → あり）`, T2, t2BestPlan, `負荷の列を全て外した方が、${loadHurtsUntil} 時間先まで誤差が小さい（12 時間先で ${fixed(at(T2.mae.lightgbm_without_load, 12))}℃ 対 ${fixed(at(T2.mae.lightgbm_with_plan, 12))}℃）`, COLOR.accent);
+  text(slide, "季節と時刻を除くと負荷と油温の変化の相関が弱かったことと合う。残る誤差は、データに無い外気温や日射による部分が大きいと考えられる。", { x: 9.1, y: 5.62, w: 3.4, h: 1.05, fontSize: 12, color: COLOR.muted });
+  slide.addNotes("差の 95% 区間は、週を単位に再標本化して求めた。計画負荷なしのモデルにも、今と過去の負荷は入っている。変圧器 2 の 5 時間先までは計画負荷でほぼ変わらず、その先も区間が 0 を含む時間が多い。負荷の列を全て外した比較は、主な数字を決めた後に加えた分析で、主な数字は計画負荷ありのまま変えていない。");
 }
 {
   const slide = contentSlide("結果 ③ 運用上の価値", "結果", `年平均で同じ 95% の安全度なら、2 台とも ${provenUntil} 時間先まで\n経験則より余裕を減らせる`);
@@ -474,7 +476,7 @@ pres.addSection({ title: "考察と今後" });
   const limits = [
     ["外気温・日射がデータに無い", "日ごとの天候の違いを入力に持てない。残る誤差の主な原因と考えられるが、気象データを加えて確かめる必要がある"],
     ["変圧器 2 の午後の上側が足りない", "補正量は直近 60 日の全ての時刻から決めており、時刻ごとには揃えていない。この 60 日は学習に使っていない"],
-    ["余裕を負荷に換算できていない", "油温の上限値と定格が分からない。負荷を増やしたときの油温の上がり方を、このモデルで正しく見積もれるかも確かめていない"],
+    ["余裕を負荷に換算できていない", "油温の上限値と定格が分からない。変圧器 2 では負荷の情報が予測の助けになっておらず、負荷を増やしたときの油温の上がり方は、このモデルだけでは見積もれない恐れがある"],
     ["検証の範囲が狭い", "変圧器 2 台・2 年分で、ハイパーパラメータは固定。特徴量・補正・モデルの組み方は、評価期間の結果も見て直した。1 時間より細かいピークは扱わない"],
     ["欠損の判定に後の値を使っている", "運用の取り込みで同じように除けなければ、精度は評価より落ちる。0 のまま止まったセンサーは、本当の 0 と区別できず残る"],
   ];
