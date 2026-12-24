@@ -8,6 +8,7 @@ import pandas as pd
 from ett_forecast.dataset import HORIZONS, TARGET_COLUMN
 
 EVALUATION_MONTHS = pd.period_range("2017-07", "2018-06", freq="M")
+UPPER_BOUND_COVERAGE = 0.95
 HIGH_TEMPERATURE_QUANTILE = 0.9
 BOOTSTRAP_SAMPLES = 2000
 BOOTSTRAP_INTERVAL = (0.025, 0.975)
@@ -103,12 +104,34 @@ def weekly_bootstrap_interval(difference: pd.Series, results: pd.DataFrame) -> p
     weekly = difference.groupby([results["horizon"], week]).agg(["sum", "count"])
     totals = weekly["sum"].unstack("week", fill_value=0)
     counts = weekly["count"].unstack("week", fill_value=0)
-    weeks = totals.shape[1]
-    drawn = np.random.default_rng(0).integers(0, weeks, size=(BOOTSTRAP_SAMPLES, weeks))
+    drawn = _drawn_weeks(totals.shape[1])
     means = totals.to_numpy()[:, drawn].sum(axis=2) / counts.to_numpy()[:, drawn].sum(axis=2)
     low, high = np.quantile(means, BOOTSTRAP_INTERVAL, axis=1)
     return pd.DataFrame({"low": low, "high": high}, index=totals.index)
 
 
+def weekly_bootstrap_margin_interval(
+    results: pd.DataFrame, baseline: str, method: str, coverage: float
+) -> pd.DataFrame:
+    rows = results.dropna(subset=["actual", baseline, method])
+    week_codes, weeks = pd.factorize(rows["origin"].dt.to_period("W"), sort=True)
+    draws = [np.bincount(drawn, minlength=len(weeks)) for drawn in _drawn_weeks(len(weeks))]
+    margins = rows[[baseline, method]].sub(rows["actual"], axis=0).to_numpy()
+    intervals = {}
+    for horizon, positions in rows.groupby("horizon").indices.items():
+        horizon_margins, horizon_weeks = margins[positions], week_codes[positions]
+        differences = []
+        for draw in draws:
+            resampled = np.repeat(horizon_margins, draw[horizon_weeks], axis=0)
+            shifted = resampled.mean(axis=0) - np.quantile(resampled, 1 - coverage, axis=0)
+            differences.append(shifted[1] - shifted[0])
+        intervals[horizon] = np.quantile(differences, BOOTSTRAP_INTERVAL)
+    return pd.DataFrame.from_dict(intervals, orient="index", columns=["low", "high"])
+
+
 def high_temperature_threshold(frame: pd.DataFrame) -> float:
     return float(frame[TARGET_COLUMN].quantile(HIGH_TEMPERATURE_QUANTILE))
+
+
+def _drawn_weeks(weeks: int) -> np.ndarray:
+    return np.random.default_rng(0).integers(0, weeks, size=(BOOTSTRAP_SAMPLES, weeks))

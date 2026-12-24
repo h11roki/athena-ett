@@ -11,8 +11,9 @@ from ett_forecast.baselines import (
 )
 from ett_forecast.calibration import CoverageCalibrated
 from ett_forecast.cleaning import mask_unreliable_values
-from ett_forecast.dataset import load_hourly
+from ett_forecast.dataset import TRANSFORMERS, load_hourly
 from ett_forecast.evaluation import (
+    UPPER_BOUND_COVERAGE,
     Forecaster,
     backtest,
     high_temperature_threshold,
@@ -27,9 +28,7 @@ from ett_forecast.features import (
 )
 from ett_forecast.lightgbm_model import LightGBMForecaster
 
-TRANSFORMERS = (1, 2)
 REPORTED_HORIZONS = [1, 3, 6, 12, 24]
-UPPER_BOUND_COVERAGE = 0.95
 
 
 def main(argv: list[str] | None = None) -> None:
