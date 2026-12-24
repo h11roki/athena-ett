@@ -16,6 +16,7 @@ from ett_forecast.evaluation import (
     weekly_bootstrap_interval,
     weekly_bootstrap_margin_interval,
 )
+from ett_forecast.features import FEATURES_WITH_PLAN, FEATURES_WITHOUT_LOAD
 
 POINT_BASELINES = ["persistence", "previous_day"]
 POINT_METHODS = [
@@ -28,8 +29,9 @@ HOURLY_RULE = "persistence_hourly_upper"
 FORECAST = "lightgbm_upper"
 UPPER_METHODS = ["persistence_upper", HOURLY_RULE, FORECAST]
 PROFILE_COLUMNS = [TARGET_COLUMN, "HUFL"]
+MORNING = (9, 11)
 AFTERNOON = (12, 17)
-MONTHLY_COVERAGE_HORIZON = 6
+MONTHLY_COVERAGE_HORIZONS = [6, 12]
 STRICTER_COVERAGE = 0.99
 DIGITS = 6
 QUARTER_HOUR_WINDOWS = {
@@ -107,9 +109,11 @@ def upper_summary(uppers: pd.DataFrame) -> dict[str, object]:
     scored = uppers.dropna(subset=["actual", *UPPER_METHODS])
     summary = upper_bound_summary(scored, UPPER_METHODS)
     difference = scored[FORECAST] - scored[HOURLY_RULE]
-    in_afternoon = scored["target_time"].dt.hour.between(*AFTERNOON)
+    hour = scored["target_time"].dt.hour
+    in_afternoon = hour.between(*AFTERNOON)
     switched = scored[FORECAST].where(~in_afternoon, scored[HOURLY_RULE])
     switched_margin = (switched - scored["actual"]).groupby(scored["horizon"]).mean()
+    switched_difference = switched - scored[HOURLY_RULE]
     return {
         "upper_margin": by_horizon(pd.DataFrame(summary["margin"])),
         "upper_coverage": by_horizon(pd.DataFrame(summary["coverage"])),
@@ -118,22 +122,28 @@ def upper_summary(uppers: pd.DataFrame) -> dict[str, object]:
             margin_at_coverage(scored, UPPER_METHODS, STRICTER_COVERAGE)
         ),
         "afternoon": afternoon_summary(scored[in_afternoon]),
-        "outside_afternoon_coverage": by_horizon(
-            pd.DataFrame(upper_bound_summary(scored[~in_afternoon], UPPER_METHODS)["coverage"])
-        ),
+        "outside_afternoon_coverage": coverage_by_horizon(scored[~in_afternoon]),
+        "morning_coverage": coverage_by_horizon(scored[hour.between(*MORNING)]),
         "hourly_rule_in_afternoon_margin": switched_margin.round(DIGITS).tolist(),
+        "hourly_rule_in_afternoon_difference_interval": by_horizon(
+            weekly_bootstrap_interval(switched_difference, scored)
+        ),
     }
 
 
+def coverage_by_horizon(results: pd.DataFrame) -> dict[str, list[float]]:
+    return by_horizon(pd.DataFrame(upper_bound_summary(results, UPPER_METHODS)["coverage"]))
+
+
 def afternoon_summary(afternoon: pd.DataFrame) -> dict[str, object]:
-    near = afternoon[afternoon["horizon"] == MONTHLY_COVERAGE_HORIZON]
-    coverage = pd.DataFrame(upper_bound_summary(afternoon, UPPER_METHODS)["coverage"])
-    covered = near[UPPER_METHODS].ge(near["actual"], axis=0).astype(float)
+    covered = afternoon[UPPER_METHODS].ge(afternoon["actual"], axis=0).astype(float)
     return {
-        "upper_coverage": by_horizon(coverage),
+        "upper_coverage": coverage_by_horizon(afternoon),
         "monthly_coverage": {
-            "horizon": MONTHLY_COVERAGE_HORIZON,
-            **by_horizon(covered.groupby(near["month"]).mean()),
+            str(horizon): by_horizon(
+                covered[afternoon["horizon"] == horizon].groupby(afternoon["month"]).mean()
+            )
+            for horizon in MONTHLY_COVERAGE_HORIZONS
         },
         "margin_at_same_coverage": by_horizon(
             margin_at_coverage(afternoon, UPPER_METHODS, UPPER_BOUND_COVERAGE)
@@ -188,6 +198,10 @@ def main(argv: list[str] | None = None) -> None:
         "quarter_hour_windows": {
             name: quarter_hour_window(args.data_dir, transformer, start, end)
             for name, (transformer, start, end) in QUARTER_HOUR_WINDOWS.items()
+        },
+        "feature_counts": {
+            "without_load": len(FEATURES_WITHOUT_LOAD),
+            "with_plan": len(FEATURES_WITH_PLAN),
         },
         "cited": CITED,
     }
