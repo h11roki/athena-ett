@@ -17,10 +17,12 @@ CURRENT_TARGET = "ot_now"
 TARGET_CHANGE = "target_change"
 
 CALENDAR_FEATURES = ["target_hour", "target_month", "target_day_of_year"]
-PAST_FEATURES = [
+PAST_TARGET_FEATURES = [
     *(f"ot_rise_since_{lag}h_ago" for lag in TARGET_LAGS),
     "ot_previous_day_minus_now",
     f"ot_mean_{PAST_WINDOW_HOURS}h_minus_now",
+]
+PAST_LOAD_FEATURES = [
     *(f"{source}_now" for source in LOAD_SOURCES),
     *(f"{source}_mean_{PAST_WINDOW_HOURS}h" for source in LOAD_SOURCES),
 ]
@@ -29,7 +31,8 @@ PLANNED_LOAD_FEATURES = [
     for source in LOAD_SOURCES
     for statistic in ("mean", "max", "at_target")
 ]
-FEATURES_WITHOUT_PLAN = [*CALENDAR_FEATURES, *PAST_FEATURES]
+FEATURES_WITHOUT_LOAD = [*CALENDAR_FEATURES, *PAST_TARGET_FEATURES]
+FEATURES_WITHOUT_PLAN = [*FEATURES_WITHOUT_LOAD, *PAST_LOAD_FEATURES]
 FEATURES_WITH_PLAN = [*FEATURES_WITHOUT_PLAN, *PLANNED_LOAD_FEATURES]
 
 

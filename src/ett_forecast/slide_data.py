@@ -16,7 +16,13 @@ from ett_forecast.evaluation import (
 )
 
 TRANSFORMERS = (1, 2)
-POINT_METHODS = ["persistence", "previous_day", "lightgbm_without_plan", "lightgbm_with_plan"]
+POINT_METHODS = [
+    "persistence",
+    "previous_day",
+    "lightgbm_without_load",
+    "lightgbm_without_plan",
+    "lightgbm_with_plan",
+]
 UPPER_METHODS = ["persistence_upper", "persistence_hourly_upper", "lightgbm_upper"]
 PROFILE_COLUMNS = [TARGET_COLUMN, "HUFL"]
 AFTERNOON = (12, 17)
@@ -71,10 +77,12 @@ def point_summary(points: pd.DataFrame, high_temperature: float) -> dict[str, ob
     scored = points.dropna(subset=["actual", *POINT_METHODS])
     errors = scored[POINT_METHODS].sub(scored["actual"], axis=0).abs()
     plan_effect = errors["lightgbm_with_plan"] - errors["lightgbm_without_plan"]
+    load_effect = errors["lightgbm_with_plan"] - errors["lightgbm_without_load"]
     hot = scored[scored["actual"] >= high_temperature]
     return {
         "mae": by_horizon(mae_by_horizon(scored, POINT_METHODS)),
         "plan_effect_interval": by_horizon(weekly_bootstrap_interval(plan_effect, scored)),
+        "load_effect_interval": by_horizon(weekly_bootstrap_interval(load_effect, scored)),
         "high_temperature": {
             "threshold": round(high_temperature, 1),
             "scored_hours": int(hot.groupby("horizon").size().min()),
