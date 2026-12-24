@@ -77,6 +77,7 @@ const SERIES = {
 };
 const HORIZON_LABELS = Array.from({ length: 24 }, (_, index) => `${index + 1}`);
 const MONTH_LABELS = ["7月", "8月", "9月", "10月", "11月", "12月", "1月", "2月", "3月", "4月", "5月", "6月"];
+const LOAD_AXIS = { min: -0.4, max: 0.3 };
 const POINT_BASELINES = ["persistence", "previous_day"];
 const EXPERIENCE = "persistence_hourly_upper";
 const FORECAST = "lightgbm_upper";
@@ -97,29 +98,36 @@ function ensure(condition, message) {
 }
 
 const marginCut = (summary, baseline, h) => at(summary.upper_margin[baseline], h) - at(summary.upper_margin[FORECAST], h);
-const marginCutInterval = (summary, h) =>
-  `${fixed(-at(summary.margin_difference_interval.high, h))}〜${fixed(-at(summary.margin_difference_interval.low, h))}℃`;
+const cutInterval = (interval, h) =>
+  `${fixed(-at(interval.high, h)).replace("-", "−")}〜${fixed(-at(interval.low, h))}℃`;
 const reliableUntil = (summary) => leadingRun((h) => at(summary.margin_difference_interval.high, h) < 0);
 const bestBaseline = (summary, h) => Math.min(...POINT_BASELINES.map((method) => at(summary.mae[method], h)));
 const maeCutPercent = (summary, h) => Math.round((1 - at(summary.mae.lightgbm_with_plan, h) / bestBaseline(summary, h)) * 100);
-const beatsBaselinesUntil = (summary) => leadingRun((h) => at(summary.mae.lightgbm_with_plan, h) < bestBaseline(summary, h));
-const planGains = (summary) => summary.mae.lightgbm_without_plan.map((value, index) => value - summary.mae.lightgbm_with_plan[index]);
+const beatsBaselinesUntil = (summary) =>
+  leadingRun((h) => POINT_BASELINES.every((method) => at(summary.baseline_difference_interval[method].high, h) < 0));
+const gainOverNoLoad = (summary, method) => summary.mae.lightgbm_without_load.map((value, index) => value - summary.mae[method][index]);
 const afternoonCut = (summary, h) =>
   at(summary.afternoon.margin_at_same_coverage[EXPERIENCE], h) - at(summary.afternoon.margin_at_same_coverage[FORECAST], h);
 
 const provenUntil = Math.min(reliableUntil(T1), reliableUntil(T2));
-const strictlyBetterUntil = Math.min(
-  ...[T1, T2].map((summary) =>
-    leadingRun((h) => at(summary.margin_at_stricter_coverage[FORECAST], h) < at(summary.margin_at_stricter_coverage[EXPERIENCE], h))),
-);
-const t2PointWinsUntil = beatsBaselinesUntil(T2);
-const t1PlanGains = planGains(T1);
-const t2PlanGains = planGains(T2);
+const unprovenT1 = T1.margin_difference_interval.high.flatMap((high, index) => (high < 0 ? [] : [index + 1]));
+const stricterCut = (summary, h) =>
+  at(summary.margin_at_stricter_coverage[EXPERIENCE], h) - at(summary.margin_at_stricter_coverage[FORECAST], h);
+const t1WinsUntil = beatsBaselinesUntil(T1);
+const t2WinsUntil = beatsBaselinesUntil(T2);
+const loadGains = [T1, T2].map((summary) => ({
+  lightgbm_without_plan: gainOverNoLoad(summary, "lightgbm_without_plan"),
+  lightgbm_with_plan: gainOverNoLoad(summary, "lightgbm_with_plan"),
+}));
+const allLoadGains = loadGains.flatMap((gains) => Object.values(gains).flat());
+const largestLoadGain = Math.max(...allLoadGains);
+const t1PlanShare = at(T1.mae.lightgbm_without_plan, 24) - at(T1.mae.lightgbm_with_plan, 24);
 const loadHurtsUntil = leadingRun((h) => at(T2.load_effect_interval.low, h) > 0);
-const t1BestPlan = t1PlanGains.indexOf(Math.max(...t1PlanGains)) + 1;
-const t2BestPlan = t2PlanGains.indexOf(Math.max(...t2PlanGains)) + 1;
-const largestPlanGain = Math.max(...t1PlanGains, ...t2PlanGains);
-const t1PlanProven = T1.plan_effect_interval.high.map((high, index) => high < 0 && index + 1).filter(Boolean);
+const LOAD_PROVEN_FROM = 13;
+const t2AfternoonHighs = T2.afternoon.margin_difference_interval.high;
+const t2AfternoonMonths = T2.afternoon.monthly_coverage[FORECAST];
+const T2_SHORT_MONTHS = ["12月", "3月", "4月"];
+const t2ShortMonths = T2_SHORT_MONTHS.map((month) => t2AfternoonMonths[MONTH_LABELS.indexOf(month)]);
 const t1YearDrops = T1.monthly_target.second_year.map((value, index) => T1.monthly_target.first_year[index] - value);
 const t2YearDiffs = T2.monthly_target.second_year.map((value, index) => value - T2.monthly_target.first_year[index]);
 const glitchWindow = deck.quarter_hour_windows.glitch;
@@ -132,12 +140,12 @@ const winterBias = deck.cited.winter_bias_with_absolute_levels;
 const designMae = deck.cited.one_hour_mae_by_design;
 const allCoverages = [T1, T2].flatMap((summary) => Object.values(summary.upper_coverage).flat());
 
+ensure(unprovenT1.length === 1 && reliableUntil(T2) === provenUntil, "差があると言えないのは、変圧器 1 では 1 つの時間だけで、変圧器 2 では長い時間の側");
 ensure(provenUntil >= 12, "12 時間先まで、2 台とも経験則より余裕が小さい（差の 95% 区間が 0 を含まない）");
-ensure(beatsBaselinesUntil(T1) === 24, "変圧器 1 は全ての時間で 2 つの基準より誤差が小さい");
-ensure(t2PointWinsUntil >= 12, "変圧器 2 は 12 時間先まで 2 つの基準より誤差が小さい");
-ensure(t1PlanProven[0] === 2 && t1PlanProven.length === 23, "変圧器 1 は 2 時間先から先で計画負荷の改善の区間が 0 を含まない");
-ensure(Math.max(...t2PlanGains.slice(0, 5).map(Math.abs)) < 0.01, "変圧器 2 の 5 時間先までは計画負荷でほぼ変わらない");
-ensure(T2.plan_effect_interval.high.slice(5).filter((high) => high >= 0).length > 9, "変圧器 2 の 6 時間先から先は、計画負荷の改善の区間が 0 を含む時間の方が多い");
+ensure(t1WinsUntil >= 12 && t2WinsUntil >= 12, "2 台とも 12 時間先まで 2 つの基準より誤差が小さい（差の 95% 区間が 0 を含まない）");
+ensure(largestLoadGain === at(loadGains[0].lightgbm_with_plan, 24), "負荷の情報の改善は変圧器 1 の 24 時間先が最大");
+ensure(Math.min(...allLoadGains) > LOAD_AXIS.min && largestLoadGain < LOAD_AXIS.max, "負荷の効果のグラフが軸に収まる");
+ensure(T1.load_effect_interval.high.slice(LOAD_PROVEN_FROM - 1).every((high) => high < 0), "変圧器 1 は 13 時間先から先で、負荷の情報の改善の区間が 0 を含まない");
 ensure(loadHurtsUntil >= 12, "変圧器 2 は 12 時間先まで、負荷の列を全て外した方が誤差が小さい");
 ensure(t1YearDrops.every((value) => value > 0), "変圧器 1 の 2 年目は全ての月で低い");
 ensure(T1.mean_apparent_power.second_year > T1.mean_apparent_power.first_year, "変圧器 1 の皮相電力は 2 年目の方が大きい");
@@ -145,6 +153,9 @@ ensure(at(T2.afternoon.upper_coverage[FORECAST], 6) < 0.92, "変圧器 2 の午�
 ensure(Math.min(...T2.outside_afternoon_coverage[FORECAST]) >= 0.95, "変圧器 2 の午後以外は 95% を満たす");
 ensure(Math.min(...T1.afternoon.upper_coverage[FORECAST]) >= 0.95, "変圧器 1 の午後は 95% を満たす");
 ensure(afternoonCut(T2, 12) > 0 && afternoonCut(T2, 12) < marginCut(T2, EXPERIENCE, 12), "変圧器 2 の午後は減らせる余裕が縮む");
+ensure(at(t2AfternoonHighs, 6) < 0 && t2AfternoonHighs.slice(11, 23).every((high) => high > 0), "変圧器 2 の午後は、6 時間先だけ差があると言え、12〜23 時間先は言えない");
+ensure(Math.max(...t2ShortMonths) < Math.min(...t2AfternoonMonths.filter((value) => !t2ShortMonths.includes(value))), "変圧器 2 の午後の不足は 12 月と 3〜4 月に大きい");
+ensure(leadingRun((h) => at(T2.hourly_rule_in_afternoon_margin, h) < at(T2.upper_margin[EXPERIENCE], h)) === provenUntil, "午後だけ経験則にしても、同じ時間先まで余裕が小さい");
 ensure(T1.high_temperature.scored_hours < 100, "変圧器 1 の高温域は件数が少ない");
 
 const pres = new pptxgen();
@@ -236,33 +247,35 @@ cover.addNotes("ETT データセット（ETTh1・ETTh2）を使い、油温の�
 
 pres.addSection({ title: "要約" });
 {
-  const slide = contentSlide("要約", "要約", `油温を予測すれば、年平均で同じ 95% の安全度のまま、\n${provenUntil} 時間先まで経験則より小さい余裕で運用できる`);
-  card(slide, "summary card 1", 0.6, 2.05, 3.85, 3.15, COLOR.accentTint);
-  card(slide, "summary card 2", 4.74, 2.05, 3.85, 3.15, COLOR.panel);
-  card(slide, "summary card 3", 8.88, 2.05, 3.85, 3.15, COLOR.panel);
-  statBlock(slide, { x: 0.9, y: 2.2, w: 3.3, value: `${signed(-marginCut(T2, EXPERIENCE, 12), 2)}℃`, label: "時刻ごとの経験則と比べて減らせる 12 時間先の余裕（変圧器 2）", color: COLOR.accent, size: 40 });
-  statBlock(slide, { x: 5.04, y: 2.2, w: 3.3, value: `${signed(-marginCut(T2, "persistence_upper", 6), 2)}℃`, label: "今の油温だけを見る運用と比べて減らせる 6 時間先の余裕（変圧器 2）", color: COLOR.navy, size: 40 });
-  statBlock(slide, { x: 9.18, y: 2.2, w: 3.3, value: `${signed(-afternoonCut(T2, 12), 2)}℃`, label: "に縮む。午後（12〜17 時）だけで安全度を揃え直した 12 時間先の差（変圧器 2）", color: COLOR.navy, size: 40 });
-  const detail = (x, lines) => text(slide, lines.join("\n"), { x, y: 4.2, w: 3.3, h: 0.85, fontSize: 12, color: COLOR.muted });
+  const slide = contentSlide("要約", "要約", `油温を予測すれば、年平均で同じ 95% の安全度のまま、\n${provenUntil} 時間先まで経験則より余裕を減らせる`);
+  card(slide, "summary card 1", 0.6, 1.95, 3.85, 3.1, COLOR.accentTint);
+  card(slide, "summary card 2", 4.74, 1.95, 3.85, 3.1, COLOR.panel);
+  card(slide, "summary card 3", 8.88, 1.95, 3.85, 3.1, COLOR.panel);
+  statBlock(slide, { x: 0.9, y: 2.0, w: 3.3, value: `${signed(-marginCut(T2, EXPERIENCE, 12), 2)}℃`, label: "時刻ごとの経験則と比べて減らせる 12 時間先の余裕（変圧器 2）", color: COLOR.accent, size: 40 });
+  statBlock(slide, { x: 5.04, y: 2.0, w: 3.3, value: `${signed(-marginCut(T2, "persistence_upper", 6), 2)}℃`, label: "今の油温だけを見る運用と比べて減らせる 6 時間先の余裕（変圧器 2）", color: COLOR.navy, size: 40 });
+  statBlock(slide, { x: 9.18, y: 2.0, w: 3.3, value: `${signed(-afternoonCut(T2, 12), 2)}℃`, label: "午後（12〜17 時）だけで安全度を揃え直した、経験則との 12 時間先の差（変圧器 2）", color: COLOR.navy, size: 40 });
+  const detail = (x, lines) => text(slide, lines.join("\n"), { x, y: 4.02, w: 3.35, h: 0.9, fontSize: 12, color: COLOR.muted });
   detail(0.9, [`経験則 ${fixed(at(T2.upper_margin[EXPERIENCE], 12))}℃ → 予測 ${fixed(at(T2.upper_margin[FORECAST], 12))}℃`, `変圧器 1 では ${signed(-marginCut(T1, EXPERIENCE, 12), 2)}℃`]);
   detail(5.04, [`一定の余裕 ${fixed(at(T2.upper_margin.persistence_upper, 6))}℃ → 予測 ${fixed(at(T2.upper_margin[FORECAST], 6))}℃`, `変圧器 1 では ${signed(-marginCut(T1, "persistence_upper", 6), 2)}℃`]);
-  detail(9.18, ["揃え直す前の午後の被覆率は", `予測 ${percent(at(T2.afternoon.upper_coverage[FORECAST], 12))}、経験則 ${percent(at(T2.afternoon.upper_coverage[EXPERIENCE], 12))}`, "変圧器 1 の午後は 95% を満たす"]);
+  detail(9.18, [`95% 区間は ${signed(at(T2.afternoon.margin_difference_interval.low, 12), 2)}〜${signed(at(t2AfternoonHighs, 12), 2)}℃ で、`, "差があるとは言えない", "変圧器 1 の午後は 95% を満たす"]);
   text(slide, [
-    { text: "比べ方：", options: { bold: true } },
-    { text: "実測が 95% の確率で下回る「上側の見積もり」を作り、実測をどれだけ上回っているか（取っている余裕）の平均を比べた。検証は 2017-07〜2018-06 の 12 か月で、毎月、その月より前のデータだけで学び直した。" },
-  ], { x: 0.6, y: 5.5, w: 12.1, h: 1.1, fontSize: 14, color: COLOR.muted });
-  slide.addNotes(`結論を先に示す。主な比較相手は、時刻ごとの経験則も使う運用。${provenUntil} 時間先まで、2 台とも差の 95% 区間が 0 を含まない。午後は変圧器 2 で利点が縮むことも、同じページで伝える。`);
+    { text: "比べ方：", options: { bold: true, color: COLOR.navy } },
+    { text: "実測がその値以下に収まる割合（被覆率）が 95% になるように「上側の見積もり」を作り、上側が実測をどれだけ上回るか（取っている余裕）の平均を比べた。2017-07〜2018-06 の 12 か月を、毎月、その月より前のデータだけで学び直して検証した。差は丸める前の値で計算した。", options: { breakLine: true } },
+    { text: "注意：", options: { bold: true, color: COLOR.navy } },
+    { text: "確かめたのは余裕（℃）までで、流せる負荷への換算はしていない。変圧器 2 では負荷の情報が予測の助けになっておらず、負荷を増やしたときの油温は見積もれない恐れがある。" },
+  ], { x: 0.6, y: 5.25, w: 12.1, h: 1.6, fontSize: 13.5, color: COLOR.muted, paraSpaceAfter: 6 });
+  slide.addNotes(`結論を先に示す。主な比較相手は、時刻ごとの経験則も使う運用。${provenUntil} 時間先まで、2 台とも差の 95% 区間が 0 を含まない。午後の変圧器 2 では差があるとは言えないことと、負荷への換算をしていないことも、同じページで伝える。`);
 }
 
 pres.addSection({ title: "背景と前提" });
 {
-  const slide = contentSlide("背景と問い", "背景と前提", "運用者は数時間先の油温が分からないため余裕を大きく取り、\n変圧器の能力を使い切れていない");
+  const slide = contentSlide("背景と問い", "背景と前提", "数時間先の油温が読めないと余裕を多めに取ることになり、\n流せるはずの負荷を流せない");
   card(slide, "today", 0.6, 2.05, 5.9, 4.5, COLOR.panel);
   text(slide, "今の負荷配分", { x: 0.95, y: 2.3, w: 5.2, h: 0.45, fontSize: 18, bold: true, color: COLOR.navy });
   const today = ["今の油温を見る", "経験則で温度上昇を見込む", "上がっても安全なように余裕を大きく取る", "能力が余っていても負荷を増やせない"];
   today.forEach((item, index) => {
     numberBadge(slide, index + 1, 0.95, 2.95 + index * 0.85, COLOR.gray);
-    text(slide, item, { x: 1.55, y: 2.99 + index * 0.85, w: 4.7, h: 0.5, fontSize: 15 });
+    text(slide, item, { x: 1.55, y: 2.95 + index * 0.85, w: 4.7, h: 0.42, fontSize: 15, valign: "middle" });
   });
   card(slide, "question", 6.83, 2.05, 5.9, 4.5, COLOR.accentTint);
   text(slide, "PoC で確かめたこと", { x: 7.18, y: 2.3, w: 5.2, h: 0.45, fontSize: 18, bold: true, color: COLOR.accent });
@@ -273,8 +286,8 @@ pres.addSection({ title: "背景と前提" });
 {
   const slide = contentSlide("前提と仮定", "背景と前提", "予測する時刻までの負荷は計画値として使い、\nデータに無い情報は仮定を置いて検証した");
   const rows = [
-    ["データ", "ETTh1・ETTh2（変圧器 2 台、1 時間ごと、2016-07〜2018-06）。15 分ごとのデータは外れ値の確認だけに使用"],
-    ["前提", "負荷は計画どおりに運用され、計画と実測の差は 1% 未満。予測する時刻までの実測負荷を計画値として入力に使う"],
+    ["データ", "公開データ ETT の ETTh1・ETTh2（変圧器 2 台、1 時間ごと、2016-07〜2018-06）。15 分ごとのデータは外れ値の確認だけに使った"],
+    ["前提", "負荷は計画からほとんど外れずに流れるとみなし、予測する時刻までの実測の負荷を、計画値の代わりに入力に使う"],
     ["仮定 1", "負荷 6 列は三巻線変圧器の高圧・中圧・低圧の有効電力・無効電力。単位は不明"],
     ["仮定 2", "負の負荷は電力が逆向きに流れる逆潮流（太陽光発電など）とみなし、そのまま使う"],
     ["仮定 3", "油温の上限値は不明。しきい値の超過ではなく、同じ安全度で取る余裕の幅で価値を測る"],
@@ -300,13 +313,13 @@ pres.addSection({ title: "データから分かったこと" });
   lineChart(slide, { name: "dip chart", x: 6.73, y: 1.95, w: 6.0, h: 3.0, title: `変圧器 ${dipWindow.transformer}・${dipWindow.date}：ゆっくり戻る → 残した`, labels: hourly(dipWindow.labels), series: [{ name: "油温", color: COLOR.navy, values: dipWindow.values }], valTitle: "℃", catTitle: "時刻（時、15 分ごとの記録）", legend: false });
   const facts = [
     ["31 日の穴埋め", `31 日まである月の最終日（${T1.filled_days} 日・${T1.filled_hours} 時間）は、全ての列が 24 時間同じ値`],
-    ["止まった値と 1 点の外れ", `負荷センサーの値が何週間も止まる。油温が 1 点だけ ${fixed(glitchDrop, 1)}℃ 落ちて戻る動きは、油の熱の時定数からあり得ない。ゆっくり戻る変化は実測とみて残した`],
+    ["止まった値と 1 点の外れ", `負荷センサーの値が何週間も止まる。油温が 1 点だけ ${fixed(glitchDrop, 1)}℃ 落ちて戻る動きは、油の熱の時定数からあり得ない。右の例も下がり方は油の動きとしては速すぎるが、1〜2 時間かけて戻るため、夕立などでセンサーが冷えた実測とみて残した`],
     ["除いた油温", `変圧器 1 で ${maskedShare(T1)}、変圧器 2 で ${maskedShare(T2)}。そのまま使うと、値が動かない区間で「今の油温が続く」とみなす予測が実際より良く見える`],
   ];
   facts.forEach(([label, body], index) => {
     const x = 0.6 + index * 4.14;
     text(slide, label, { x, y: 5.15, w: 3.9, h: 0.4, fontSize: 15, bold: true, color: COLOR.accent });
-    text(slide, body, { x, y: 5.55, w: 3.8, h: 1.35, fontSize: 13, color: COLOR.ink });
+    text(slide, body, { x, y: 5.55, w: 3.8, h: 1.4, fontSize: 12.5, color: COLOR.ink });
   });
   slide.addNotes("左は計測の一瞬の乱れなので欠損にした。右は 30 分かけて下がり 1〜2 時間で戻る。夕立などでセンサーが冷えた可能性があり、実測とみて残した。");
 }
@@ -328,11 +341,11 @@ pres.addSection({ title: "データから分かったこと" });
   text(slide, [
     { text: `油温のピークは ${Math.min(...otPeaks)}〜${Math.max(...otPeaks)} 時、負荷のピークは変圧器 1 で ${T1.peak_hour.HUFL} 時、変圧器 2 で ${T2.peak_hour.HUFL} 時。`, options: { bold: true } },
     { text: `季節と時刻の影響を除くと、予測する時刻までの計画負荷と油温の変化の相関は、最も強い所でも ${fixed(correlation.value).replace("-", "−")}（変圧器 1、24 時間先）。負荷が多いほど油温が下がる向きで、晴れて逆潮流が増える日に気温も上がるためと考えられる。計画負荷の効果は線形には小さい。` },
-  ], { x: 0.85, y: 5.68, w: 11.65, h: 1.1, fontSize: 14 });
+  ], { x: 0.85, y: 5.55, w: 11.65, h: 1.35, fontSize: 14, valign: "middle" });
   slide.addNotes(`変圧器 1 の負荷は正午前後に負になる（逆潮流）。油温の日周期は外気温や日射に引っ張られていると考えられるが、どちらもデータに無いので直接は確かめられない。相関の出典は ${correlation.source}。`);
 }
 {
-  const slide = contentSlide("データから分かったこと ③", "データから分かったこと", "変圧器 1 は年によって油温の水準が下がっており、\n水準ではなく変化を予測する必要がある");
+  const slide = contentSlide("データから分かったこと ③", "データから分かったこと", "変圧器 1 は 2 年目に油温の水準が下がっており、\n水準ではなく変化を予測する必要がある");
   lineChart(slide, {
     name: "year over year", x: 0.6, y: 1.95, w: 7.6, h: 4.8,
     title: "変圧器 1：月ごとの平均油温", labels: MONTH_LABELS,
@@ -358,22 +371,22 @@ pres.addSection({ title: "アプローチ" });
   const slide = contentSlide("アプローチ", "アプローチ", "水準のずれと強い日周期に合わせて油温の変化量を予測し、\n少ないデータで何度も学び直せる LightGBM を選んだ");
   const steps = [
     ["データを整える", "穴埋め・止まった値・1 点の外れを欠損にする", "そのまま使うと、基準の予測が実際より良く見えるため"],
-    ["特徴量を作る", "今の油温との差、時刻、過去の負荷、予測する時刻までの計画負荷（平均・最大・その時刻）、皮相電力", "発熱は、有効電力と無効電力を合わせた電流で決まるため"],
-    ["予測する", "1〜24 時間先のそれぞれに LightGBM を学習し、変化量の中央値と 95% 分位点を出す", "2 年分と少ないデータで、毎月学び直すため。深層学習とは未比較"],
+    ["特徴量を作る", "今の油温との差、時刻、過去の負荷、予測する時刻までの計画負荷（平均・最大・その時刻）、皮相電力", "発熱は有効電力と無効電力の両方で決まるため"],
+    ["予測する", "1〜24 時間先のそれぞれで LightGBM を学習し、変化量の中央値と 95% 点を出す", "2 年分と少ないデータで、毎月学び直すため。物理の熱モデルは定格と外気温が無く見送り、深層学習とは未比較"],
     ["検証する", "2017-07〜2018-06 を月ごとに、それより前のデータだけで学び直して予測する", "論文でよく使う分割では、テストが冬だけになるため"],
   ];
   steps.forEach(([title, body, reason], index) => {
     const x = 0.6 + index * 3.1;
-    card(slide, `step ${index + 1}`, x, 1.95, 2.85, 3.4, index === 2 ? COLOR.accentTint : COLOR.panel);
+    card(slide, `step ${index + 1}`, x, 1.95, 2.85, 3.35, index === 2 ? COLOR.accentTint : COLOR.panel);
     numberBadge(slide, index + 1, x + 0.22, 2.12, index === 2 ? COLOR.accent : COLOR.navy);
     text(slide, title, { x: x + 0.75, y: 2.14, w: 2.0, h: 0.4, fontSize: 16, bold: true, color: COLOR.navy, valign: "middle" });
-    text(slide, body, { x: x + 0.22, y: 2.72, w: 2.45, h: 1.4, fontSize: 13 });
-    text(slide, [{ text: "理由：", options: { bold: true, color: COLOR.accent } }, { text: reason }], { x: x + 0.22, y: 4.25, w: 2.45, h: 1.0, fontSize: 12, color: COLOR.muted });
+    text(slide, body, { x: x + 0.22, y: 2.7, w: 2.45, h: 1.3, fontSize: 13 });
+    text(slide, [{ text: "理由：", options: { bold: true, color: COLOR.accent } }, { text: reason }], { x: x + 0.22, y: 4.08, w: 2.45, h: 1.15, fontSize: 12, color: COLOR.muted });
     if (index < steps.length - 1) {
       slide.addShape(pres.shapes.CHEVRON, { x: x + 2.92, y: 3.5, w: 0.14, h: 0.3, fill: { color: COLOR.gray }, line: { color: COLOR.gray }, objectName: `arrow ${index + 1}` });
     }
   });
-  text(slide, "比べる相手（今のやり方の代わり）", { x: 0.6, y: 5.5, w: 12.1, h: 0.35, fontSize: 15, bold: true, color: COLOR.navy });
+  text(slide, "比べる相手と揃え方", { x: 0.6, y: 5.5, w: 12.1, h: 0.35, fontSize: 15, bold: true, color: COLOR.navy });
   const baselines = [
     ["点予測", "今の油温が続く ／ 前日同時刻の油温"],
     ["95% の上側", "今の油温＋一定の余裕 ／ 今の油温＋時刻ごとの余裕（経験則）"],
@@ -391,63 +404,64 @@ pres.addSection({ title: "結果" });
   const slide = contentSlide("結果 ① 予測の精度", "結果", `2 つの基準の良い方と比べて、6 時間先の誤差は\n変圧器 1 で ${maeCutPercent(T1, 6)}%、変圧器 2 で ${maeCutPercent(T2, 6)}% 小さい`);
   const methods = ["persistence", "previous_day", "lightgbm_without_plan", "lightgbm_with_plan"];
   lineChart(slide, { name: "mae t1", x: 0.6, y: 1.95, w: 6.0, h: 3.85, title: "変圧器 1：平均絶対誤差（MAE）", labels: HORIZON_LABELS, series: methodSeries(T1.mae, methods), valTitle: "MAE（℃）", catTitle: "何時間先か" });
-  lineChart(slide, { name: "mae t2", x: 6.73, y: 1.95, w: 6.0, h: 3.85, title: "変圧器 2：平均絶対誤差（MAE）", labels: HORIZON_LABELS, series: methodSeries(T2.mae, methods), valTitle: "MAE（℃）", catTitle: "何時間先か" });
+  lineChart(slide, { name: "mae t2", x: 6.73, y: 1.95, w: 6.0, h: 3.85, title: "変圧器 2：MAE（縦軸の範囲は左と違う）", labels: HORIZON_LABELS, series: methodSeries(T2.mae, methods), valTitle: "MAE（℃）", catTitle: "何時間先か" });
   text(slide, [
-    { text: `変圧器 1 は 1〜24 時間先の全て、変圧器 2 は ${t2PointWinsUntil} 時間先まで、2 つの基準のどちらよりも誤差が小さい。`, options: { bold: true } },
-    { text: `変圧器 2 のそれより先は、前日同時刻と同じ程度（24 時間先で ${fixed(at(T2.mae.lightgbm_with_plan, 24))}℃ 対 ${fixed(at(T2.mae.previous_day, 24))}℃）。油温が高い時刻（上位 10%）でも、変圧器 2 の 6 時間先は ${fixed(at(T2.high_temperature.mae.lightgbm_with_plan, 6))}℃ で、良い方の基準の ${fixed(Math.min(at(T2.high_temperature.mae.persistence, 6), at(T2.high_temperature.mae.previous_day, 6)))}℃ より小さい。変圧器 1 は該当が ${T1.high_temperature.scored_hours} 時間だけで評価できない。` },
+    { text: `差の 95% 区間（週単位の再標本化）で見て、変圧器 1 は ${t1WinsUntil} 時間先、変圧器 2 は ${t2WinsUntil} 時間先まで、2 つの基準のどちらよりも誤差が小さい。`, options: { bold: true } },
+    { text: `その先は前日同時刻と同じ程度（変圧器 2 の 24 時間先で ${fixed(at(T2.mae.lightgbm_with_plan, 24))}℃ 対 ${fixed(at(T2.mae.previous_day, 24))}℃）。油温が高い時刻（上位 10%）でも、変圧器 2 の 6 時間先は ${fixed(at(T2.high_temperature.mae.lightgbm_with_plan, 6))}℃ で、良い方の基準の ${fixed(Math.min(at(T2.high_temperature.mae.persistence, 6), at(T2.high_temperature.mae.previous_day, 6)))}℃ より小さい。変圧器 1 は該当が ${T1.high_temperature.scored_hours} 時間だけで評価できない。` },
   ], { x: 0.6, y: 5.92, w: 12.1, h: 1.0, fontSize: 13.5 });
   slide.addNotes("良い方の基準とは、何時間先かごとに「今の油温が続く」と「前日同時刻」のうち誤差が小さい方。全ての手法が予測を出せる組だけで比べている。");
 }
 {
-  const slide = contentSlide("結果 ② 負荷の効果", "結果", `計画負荷を入れた改善は最大でも ${fixed(largestPlanGain, 1)}℃ で、\n変圧器 2 では負荷の情報が予測の助けになっていない`);
-  lineChart(slide, {
-    name: "plan effect", x: 0.6, y: 1.95, w: 7.9, h: 4.8, title: "計画負荷を入れたことで下がった MAE（℃）", labels: HORIZON_LABELS,
-    series: [
-      { name: "変圧器 1", color: COLOR.navy, values: t1PlanGains },
-      { name: "変圧器 2", color: COLOR.accent, values: t2PlanGains },
-    ],
-    valTitle: "下がった MAE（℃）", catTitle: "何時間先か", valFormat: "0.00",
+  const slide = contentSlide("結果 ② 負荷の効果", "結果", `負荷の情報を入れた改善は変圧器 1 でも最大 ${fixed(largestLoadGain)}℃ で、\n変圧器 2 では予測の助けになっていない`);
+  [["変圧器 1", 0.6], ["変圧器 2", 6.73]].forEach(([label, x], index) => {
+    lineChart(slide, {
+      name: `${label} load effect`, x, y: 1.95, w: 6.0, h: 3.6,
+      title: `${label}：負荷の列が無いモデルから下がった MAE`, labels: HORIZON_LABELS,
+      series: methodSeries(loadGains[index], ["lightgbm_without_plan", "lightgbm_with_plan"]),
+      valTitle: "下がった MAE（℃）", catTitle: "何時間先か", valFormat: "0.0", valMin: LOAD_AXIS.min, valMax: LOAD_AXIS.max, valStep: 0.1,
+    });
   });
-  card(slide, "plan card", 8.8, 1.95, 3.93, 4.8, COLOR.panel);
-  const effect = (y, label, summary, best, note, color) => {
-    text(slide, label, { x: 9.1, y, w: 3.4, h: 0.35, fontSize: 12, bold: true, color });
-    text(slide, `${fixed(at(summary.mae.lightgbm_without_plan, best))} → ${fixed(at(summary.mae.lightgbm_with_plan, best))}℃`, { x: 9.1, y: y + 0.33, w: 3.4, h: 0.55, fontSize: 24, bold: true, color, valign: "middle" });
-    text(slide, note, { x: 9.1, y: y + 0.92, w: 3.4, h: 0.75, fontSize: 12 });
-  };
-  effect(2.12, `変圧器 1・${t1BestPlan} 時間先（計画なし → あり）`, T1, t1BestPlan, `${t1PlanProven[0]} 時間先から先の全てで、差の 95% 区間が 0 を含まない`, COLOR.navy);
-  effect(3.85, `変圧器 2・${t2BestPlan} 時間先（計画なし → あり）`, T2, t2BestPlan, `負荷の列を全て外した方が、${loadHurtsUntil} 時間先まで誤差が小さい（12 時間先で ${fixed(at(T2.mae.lightgbm_without_load, 12))}℃ 対 ${fixed(at(T2.mae.lightgbm_with_plan, 12))}℃）`, COLOR.accent);
-  text(slide, "季節と時刻を除くと負荷と油温の変化の相関が弱かったことと合う。残る誤差は、データに無い外気温や日射による部分が大きいと考えられる。", { x: 9.1, y: 5.62, w: 3.4, h: 1.05, fontSize: 12, color: COLOR.muted });
-  slide.addNotes("差の 95% 区間は、週を単位に再標本化して求めた。計画負荷なしのモデルにも、今と過去の負荷は入っている。変圧器 2 の 5 時間先までは計画負荷でほぼ変わらず、その先も区間が 0 を含む時間が多い。負荷の列を全て外した比較は、主な数字を決めた後に加えた分析で、主な数字は計画負荷ありのまま変えていない。");
-}
-{
-  const slide = contentSlide("結果 ③ 運用上の価値", "結果", `年平均で同じ 95% の安全度なら、2 台とも ${provenUntil} 時間先まで\n経験則より余裕を減らせる`);
-  const methods = ["persistence_upper", EXPERIENCE, FORECAST];
-  lineChart(slide, { name: "margin t1", x: 0.6, y: 1.95, w: 6.0, h: 3.85, title: "変圧器 1：取っている余裕（上側 − 実測の平均）", labels: HORIZON_LABELS, series: methodSeries(T1.upper_margin, methods), valTitle: "余裕（℃）", catTitle: "何時間先か" });
-  lineChart(slide, { name: "margin t2", x: 6.73, y: 1.95, w: 6.0, h: 3.85, title: "変圧器 2：取っている余裕（上側 − 実測の平均）", labels: HORIZON_LABELS, series: methodSeries(T2.upper_margin, methods), valTitle: "余裕（℃）", catTitle: "何時間先か" });
-  text(slide, [
-    { text: `12 時間先で、変圧器 2 は ${fixed(marginCut(T2, EXPERIENCE, 12))}℃、変圧器 1 は ${fixed(marginCut(T1, EXPERIENCE, 12))}℃ 減らせる`, options: { bold: true } },
-    { text: `（差の 95% 区間は ${marginCutInterval(T2, 12)} と ${marginCutInterval(T1, 12)}）。1 時間先でも ${fixed(marginCut(T2, EXPERIENCE, 1))}℃ と ${fixed(marginCut(T1, EXPERIENCE, 1))}℃ 減る。変圧器 2 の ${reliableUntil(T2) + 1} 時間先から先は、区間が 0 を含むため差があるとは言えない。` },
-    { text: `被覆率はどの手法・どの時間も ${percent(Math.min(...allCoverages))}〜${percent(Math.max(...allCoverages))}。安全度を 99% に揃えても、2 台とも ${strictlyBetterUntil} 時間先まで経験則より小さい。` },
-  ], { x: 0.6, y: 5.92, w: 12.1, h: 1.0, fontSize: 13.5 });
-  slide.addNotes("余裕が小さいほど変圧器の能力を使い切れる。差の 95% 区間は週を単位に再標本化して求めた。99% の比較は、どの手法も実際の被覆率がちょうど 99% になるように評価期間でずらした値で、手法の幅を比べるためのもの。");
-}
-{
-  const slide = contentSlide("結果 ④ 午後の安全度", "結果", "変圧器 2 の午後は予測の上側が足りず、\n安全度を揃え直すと、減らせる余裕は縮む");
-  const methods = [EXPERIENCE, FORECAST];
-  const coveragePercent = Object.fromEntries(methods.map((method) => [method, T2.afternoon.upper_coverage[method].map((value) => value * 100)]));
-  lineChart(slide, { name: "afternoon coverage", x: 0.6, y: 1.95, w: 6.0, h: 3.6, title: "変圧器 2 の 12〜17 時：被覆率（目標 95%）", labels: HORIZON_LABELS, series: methodSeries(coveragePercent, methods), valTitle: "被覆率（%）", catTitle: "何時間先か", valFormat: "0", valMin: 85, valMax: 100, valStep: 5 });
-  lineChart(slide, { name: "afternoon margin", x: 6.73, y: 1.95, w: 6.0, h: 3.6, title: "変圧器 2 の 12〜17 時：95% に揃え直した余裕", labels: HORIZON_LABELS, series: methodSeries(T2.afternoon.margin_at_same_coverage, methods), valTitle: "余裕（℃）", catTitle: "何時間先か" });
   const facts = [
-    ["何が起きているか", `油温が高い午後に、予測の被覆率は 6 時間先で ${percent(at(T2.afternoon.upper_coverage[FORECAST], 6))}（経験則 ${percent(at(T2.afternoon.upper_coverage[EXPERIENCE], 6))}）。補正量を全ての時刻でまとめて決めているためと考えられる`],
-    ["利点はどれだけ残るか", `揃え直すと、減らせる余裕は 6 時間先で ${fixed(afternoonCut(T2, 6))}℃、12 時間先で ${fixed(afternoonCut(T2, 12))}℃。変圧器 1 の午後は、予測がどの時間も 95% を満たす`],
-    ["当面の使い方", `変圧器 2 の午後だけ経験則、ほかは予測を使う（午後以外の被覆率は 95% 以上）。それでも 12 時間先の余裕は年平均で ${fixed(at(T2.upper_margin[EXPERIENCE], 12) - at(T2.hourly_rule_in_afternoon_margin, 12))}℃ 減る`],
+    ["変圧器 1：小さいが効いている", `24 時間先の MAE は ${fixed(at(T1.mae.lightgbm_without_load, 24))} → ${fixed(at(T1.mae.lightgbm_with_plan, 24))}℃（うち計画負荷の分は ${fixed(t1PlanShare)}℃）。${LOAD_PROVEN_FROM} 時間先から先の全てで、差の 95% 区間が 0 を含まない`],
+    ["変圧器 2：入れない方が良い", `${loadHurtsUntil} 時間先まで、負荷の列が無い方が誤差が小さく、差の 95% 区間も 0 を含まない（12 時間先で ${fixed(at(T2.mae.lightgbm_without_load, 12))}℃ 対 ${fixed(at(T2.mae.lightgbm_with_plan, 12))}℃）`],
+    ["考えられる理由", "特徴量が 11 列から 56 列に増え、少ないデータに合わせすぎた可能性がある。残る誤差は、データに無い外気温や日射による部分が大きいと考えられる"],
   ];
   facts.forEach(([label, body], index) => {
     const x = 0.6 + index * 4.14;
     text(slide, label, { x, y: 5.65, w: 3.9, h: 0.35, fontSize: 14, bold: true, color: COLOR.accent });
     text(slide, body, { x, y: 6.0, w: 3.85, h: 0.95, fontSize: 12.5 });
   });
-  slide.addNotes("負荷を増やしたい判断で最も大事な時間帯なので、年平均とは別に示す。揃え直した余裕は、評価期間の午後だけで被覆率がちょうど 95% になるように上側をずらして求めた値。");
+  slide.addNotes("0 より上なら、負荷の情報で誤差が下がったことを表す。計画負荷なしのモデルにも、今と過去の負荷は入っている。差の 95% 区間は、週を単位に再標本化して求めた。負荷の列を全て外した比較は、主な数字を決めた後に加えた分析で、主な数字は計画負荷ありのまま変えていない。");
+}
+{
+  const slide = contentSlide("結果 ③ 運用上の価値", "結果", `年平均で同じ 95% の安全度なら、2 台とも ${provenUntil} 時間先まで\n経験則より余裕を減らせる`);
+  const methods = ["persistence_upper", EXPERIENCE, FORECAST];
+  lineChart(slide, { name: "margin t1", x: 0.6, y: 1.95, w: 6.0, h: 3.85, title: "変圧器 1：取っている余裕（上側 − 実測の平均）", labels: HORIZON_LABELS, series: methodSeries(T1.upper_margin, methods), valTitle: "余裕（℃）", catTitle: "何時間先か" });
+  lineChart(slide, { name: "margin t2", x: 6.73, y: 1.95, w: 6.0, h: 3.85, title: "変圧器 2：取っている余裕（縦軸の範囲は左と違う）", labels: HORIZON_LABELS, series: methodSeries(T2.upper_margin, methods), valTitle: "余裕（℃）", catTitle: "何時間先か" });
+  text(slide, [
+    { text: `12 時間先で、変圧器 2 は ${fixed(marginCut(T2, EXPERIENCE, 12))}℃、変圧器 1 は ${fixed(marginCut(T1, EXPERIENCE, 12))}℃ 減らせる`, options: { bold: true } },
+    { text: `（差の 95% 区間は ${cutInterval(T2.margin_difference_interval, 12)} と ${cutInterval(T1.margin_difference_interval, 12)}）。変圧器 2 の ${reliableUntil(T2) + 1} 時間先から先と変圧器 1 の ${unprovenT1[0]} 時間先は、区間が 0 を含むため差があるとは言えない。この境目は区間の求め方で動くため、${provenUntil} 時間は目安とみる。` },
+    { text: `被覆率はどの手法・どの時間も ${percent(Math.min(...allCoverages))}〜${percent(Math.max(...allCoverages))}。評価期間の実測で 99% ちょうどに揃えた参考値でも、12 時間先は変圧器 2 で ${fixed(stricterCut(T2, 12))}℃、変圧器 1 で ${fixed(stricterCut(T1, 12))}℃ 小さい。` },
+  ], { x: 0.6, y: 5.92, w: 12.1, h: 1.0, fontSize: 13.5 });
+  slide.addNotes("余裕が小さいほど、同じ安全度のまま流せる負荷が増えると期待できる。差の 95% 区間は週を単位に再標本化して求めた。2 週間を単位にすると、変圧器 2 で差があると言えるのは 17〜18 時間先までになる（ADR 0004）。99% の比較は、どの手法も実際の被覆率がちょうど 99% になるように評価期間の実測でずらした値で、運用で得られる値ではない。");
+}
+{
+  const slide = contentSlide("結果 ④ 午後の安全度", "結果", "変圧器 2 の午後は予測の上側が足りず、\n安全度を揃え直すと、経験則との差は縮む");
+  const methods = [EXPERIENCE, FORECAST];
+  const coveragePercent = Object.fromEntries(methods.map((method) => [method, T2.afternoon.upper_coverage[method].map((value) => value * 100)]));
+  lineChart(slide, { name: "afternoon coverage", x: 0.6, y: 1.95, w: 6.0, h: 3.6, title: "変圧器 2 の 12〜17 時：被覆率（目標 95%）", labels: HORIZON_LABELS, series: methodSeries(coveragePercent, methods), valTitle: "被覆率（%）", catTitle: "何時間先か", valFormat: "0", valMin: 85, valMax: 100, valStep: 5 });
+  lineChart(slide, { name: "afternoon margin", x: 6.73, y: 1.95, w: 6.0, h: 3.6, title: "変圧器 2 の 12〜17 時：95% に揃えた余裕（参考）", labels: HORIZON_LABELS, series: methodSeries(T2.afternoon.margin_at_same_coverage, methods), valTitle: "余裕（℃）", catTitle: "何時間先か" });
+  const facts = [
+    ["何が起きているか", `予測の被覆率は 6 時間先で ${percent(at(T2.afternoon.upper_coverage[FORECAST], 6))}（経験則 ${percent(at(T2.afternoon.upper_coverage[EXPERIENCE], 6))}）。不足は 12 月と 3〜4 月に大きく（${Math.round(Math.min(...t2ShortMonths) * 100)}〜${Math.round(Math.max(...t2ShortMonths) * 100)}%）、補正量が時刻にも季節にも合っていないためと考えられる`],
+    ["利点はどれだけ残るか", `実測で揃え直した差は 6 時間先で ${fixed(afternoonCut(T2, 6))}℃、12 時間先で ${fixed(afternoonCut(T2, 12))}℃（95% 区間 ${cutInterval(T2.afternoon.margin_difference_interval, 12)}）。12〜23 時間先は差があるとは言えない。変圧器 1 は午後も 95% を満たす`],
+    ["当面の使い方", `変圧器 2 は ${provenUntil} 時間先まで予測を使い、午後だけ経験則にする（変圧器 2 の午後以外の被覆率は 95% 以上）。それでも 12 時間先の余裕は年平均で ${fixed(at(T2.upper_margin[EXPERIENCE], 12) - at(T2.hourly_rule_in_afternoon_margin, 12))}℃ 減る`],
+  ];
+  facts.forEach(([label, body], index) => {
+    const x = 0.6 + index * 4.14;
+    text(slide, label, { x, y: 5.65, w: 3.9, h: 0.35, fontSize: 14, bold: true, color: COLOR.accent });
+    text(slide, body, { x, y: 6.0, w: 3.85, h: 0.95, fontSize: 12.5 });
+  });
+  slide.addNotes("負荷を増やしたい判断で最も大事な時間帯なので、年平均とは別に示す。揃え直した余裕は、評価期間の午後の実測を使って被覆率がちょうど 95% になるように上側をずらした参考値で、運用で得られる値ではない。経験則も 3〜4 月の午後は 95% に届いていない。");
 }
 
 pres.addSection({ title: "考察と今後" });
@@ -456,7 +470,7 @@ pres.addSection({ title: "考察と今後" });
   const items = [
     ["壊れた値を除く", "穴埋めや止まった値を残すと、値が動かない区間で「今の油温が続く」とみなす予測が必ず当たり、基準を良く見せてしまう"],
     ["水準ではなく差で入れる", `過去の油温を水準のまま入れると、前の年の水準に戻る動きを覚え、変圧器 1 の冬に +${fixed(winterBias.value)}℃ の偏りが出た`],
-    ["何時間先かごとに学習する", `1 つにまとめると直近で基準に負けた。評価期間より前の 6 か月で比べ、分けると変圧器 2 の 1 時間先の MAE は ${fixed(designMae.pooled)} → ${fixed(designMae.per_horizon)}℃`],
+    ["何時間先かごとに学習する", `1 つにまとめると直近で基準に負けた。評価期間より前の 6 か月で比べ、変圧器 2 の 1 時間先の MAE は ${fixed(designMae.pooled)} → ${fixed(designMae.per_horizon)}℃（今の油温が続くは ${fixed(designMae.persistence)}℃）。12 時間先から先はほぼ同じ`],
     ["未来の値を使わない", "学習には評価する月より前だけを渡す。未来の油温を書き換えても予測が変わらないことをテストで確かめた"],
     ["安全度を揃えて比べる", "揃えないと、余裕が小さいのが精度のおかげか、安全度を下げたせいか分からない。評価する月より前の 60 日で、全ての手法に同じ補正をかけた"],
     ["差のばらつきを示す", "年平均の余裕の差に、週を単位に再標本化した 95% 区間を付けた。区間が 0 を含まない時間までを「経験則より減らせる」と書いた"],
@@ -472,26 +486,27 @@ pres.addSection({ title: "考察と今後" });
   slide.addNotes("どの判断も docs/adr に ADR として、比べた案と選んだ理由を残している。");
 }
 {
-  const slide = contentSlide("現時点の限界", "考察と今後", "外気温が無いことと、午後に上側が足りないことが、\n現時点の主な限界である");
+  const slide = contentSlide("現時点の限界", "考察と今後", "外気温が無いことと、変圧器 2 の午後に上側が足りないことが、\n現時点の主な限界である");
   const limits = [
     ["外気温・日射がデータに無い", "日ごとの天候の違いを入力に持てない。残る誤差の主な原因と考えられるが、気象データを加えて確かめる必要がある"],
-    ["変圧器 2 の午後の上側が足りない", "補正量は直近 60 日の全ての時刻から決めており、時刻ごとには揃えていない。この 60 日は学習に使っていない"],
-    ["余裕を負荷に換算できていない", "油温の上限値と定格が分からない。変圧器 2 では負荷の情報が予測の助けになっておらず、負荷を増やしたときの油温の上がり方は、このモデルだけでは見積もれない恐れがある"],
-    ["検証の範囲が狭い", "変圧器 2 台・2 年分で、ハイパーパラメータは固定。特徴量・補正・モデルの組み方は、評価期間の結果も見て直した。1 時間より細かいピークは扱わない"],
+    ["変圧器 2 の午後の上側が足りない", "補正量は直近 60 日の全ての時刻から決めており、時刻にも季節にも合っていない。3〜4 月の午後は、経験則も 95% に届いていない"],
+    ["余裕を負荷に換算できていない", "油温の上限値と定格が分からない。変圧器 2 では負荷の情報が予測の助けになっておらず、負荷を増やしたときの油温は見積もれない恐れがある"],
+    ["検証の範囲が狭い", "公開データの変圧器 2 台・2 年分だけで、ほかの変圧器では確かめていない。学習が 1 年分より短い時期は、変圧器 1 で経験則より余裕が広かった。1 時間より細かいピークは扱わない"],
+    ["数字はやや良く出ている恐れがある", "特徴量・補正・モデルの組み方は、評価期間の結果も見て直した。ハイパーパラメータは固定し、調整していない"],
     ["欠損の判定に後の値を使っている", "運用の取り込みで同じように除けなければ、精度は評価より落ちる。0 のまま止まったセンサーは、本当の 0 と区別できず残る"],
   ];
   limits.forEach(([title, body], index) => {
-    const y = 2.0 + index * 0.97;
-    numberBadge(slide, index + 1, 0.6, y + 0.05, COLOR.navy);
-    text(slide, title, { x: 1.25, y: y + 0.07, w: 4.2, h: 0.5, fontSize: 15, bold: true, color: COLOR.navy });
-    text(slide, body, { x: 5.5, y: y + 0.09, w: 7.2, h: 0.8, fontSize: 13 });
+    const y = 1.95 + index * 0.83;
+    numberBadge(slide, index + 1, 0.6, y + 0.17, COLOR.navy);
+    text(slide, title, { x: 1.25, y, w: 4.2, h: 0.76, fontSize: 15, bold: true, color: COLOR.navy, valign: "middle" });
+    text(slide, body, { x: 5.5, y, w: 7.2, h: 0.76, fontSize: 13, valign: "middle" });
   });
   slide.addNotes("限界はそのまま今後の改善方針につながる。評価期間の結果も見て直したのは、過去の油温を差で入れること、補正の後に学び直さないこと、何時間先かごとにモデルを分けること。モデルの組み方は、評価期間より前の 6 か月の比較で決めた（ADR 0003、0010）。");
 }
 {
-  const slide = contentSlide("今後の改善方針", "考察と今後", "気象データと時刻ごとの補正を加え、\n運用と並べた試行で価値を確かめたい");
+  const slide = contentSlide("今後の改善方針", "考察と今後", "気象データと、時刻と季節に合わせた補正を加え、\n運用と並べた試行で価値を確かめたい");
   const phases = [
-    ["すぐに", COLOR.accent, ["気象データ（外気温・日射）を加える。ETT は設置場所が公開されていないので、場所の分かる変圧器で、実測の気象と予報の両方を試す", "上側の見積もりを時刻ごとに補正する", "ハイパーパラメータを評価期間より前のデータで調整する"]],
+    ["すぐに", COLOR.accent, ["気象データ（外気温・日射）を加える。ETT は設置場所が公開されていないので、場所の分かる変圧器で、実測の気象と予報の両方を試す", "上側の見積もりを、時刻と季節に合わせて補正する", "ハイパーパラメータを評価期間より前のデータで調整する"]],
     ["次に", COLOR.navy, ["運用と並べて予測を出す試行（実際の配分は変えない）", "油温の上限値と定格から、減らせる余裕を負荷（MW）に換算する", "変圧器 1 の水準が下がった原因を確認する", "深層学習と同じ検証で比べる"]],
     ["その先", COLOR.muted, ["物理の熱モデル（IEC 60076-7）と組み合わせ、経験の無い負荷でも予測できるようにする", "予測を負荷配分の計画に組み込み、余裕を時刻ごとに決める"]],
   ];
@@ -506,7 +521,7 @@ pres.addSection({ title: "考察と今後" });
   text(slide, [
     { text: "最初の一歩：", options: { bold: true, color: COLOR.accent } },
     { text: "設置場所の分かる変圧器のデータを用意し、気象データを加えて同じ手順で検証して、午後も含めて減らせる余裕が広がるかを確かめる。" },
-  ], { x: 0.9, y: 5.98, w: 11.5, h: 0.7, fontSize: 15 });
+  ], { x: 0.9, y: 5.8, w: 11.5, h: 1.05, fontSize: 15, valign: "middle" });
   slide.addNotes("気象データを使う場合は出典を明記する。まずは運用を変えない並行の試行で、予測と実際の油温を比べたい。");
 }
 
@@ -514,7 +529,7 @@ pres.addSection({ title: "付録" });
 {
   const slide = contentSlide("付録", "付録", "12 時間先まで、2 台とも誤差は基準より小さく、\n余裕は経験則より小さい");
   const horizons = [1, 3, 6, 12, 24];
-  const header = ["何時間先か", ...horizons.map((h) => `${h}h`)].map((value, index) => ({ text: value, options: { bold: true, color: COLOR.white, fill: { color: COLOR.navy }, align: index === 0 ? "left" : "right" } }));
+  const header = ["何時間先か", ...horizons.map(String)].map((value, index) => ({ text: value, options: { bold: true, color: COLOR.white, fill: { color: COLOR.navy }, align: index === 0 ? "left" : "right" } }));
   const row = (label, values, highlighted = false) => [
     { text: label, options: { bold: highlighted, fill: { color: highlighted ? COLOR.accentTint : COLOR.white } } },
     ...horizons.map((h) => ({ text: fixed(at(values, h)), options: { align: "right", bold: highlighted, fill: { color: highlighted ? COLOR.accentTint : COLOR.white } } })),
@@ -524,21 +539,21 @@ pres.addSection({ title: "付録" });
     ...[["変圧器 1", T1], ["変圧器 2", T2]].flatMap(([label, summary]) => [
       row(`${label} MAE：今の油温が続く`, summary.mae.persistence),
       row(`${label} MAE：前日同時刻`, summary.mae.previous_day),
-      row(`${label} MAE：LightGBM（計画あり）`, summary.mae.lightgbm_with_plan, true),
+      row(`${label} MAE：LightGBM（計画負荷あり）`, summary.mae.lightgbm_with_plan, true),
     ]),
     ...[["変圧器 1", T1], ["変圧器 2", T2]].flatMap(([label, summary]) => [
       row(`${label} 余裕：経験則`, summary.upper_margin[EXPERIENCE]),
       row(`${label} 余裕：LightGBM`, summary.upper_margin[FORECAST], true),
     ]),
   ];
-  slide.addTable(rows, { x: 0.6, y: 1.95, w: 8.2, colW: [3.7, 0.9, 0.9, 0.9, 0.9, 0.9], fontSize: 12, rowH: 0.41, color: COLOR.ink, border: { type: "solid", pt: 0.5, color: COLOR.grid }, valign: "middle", objectName: "results table" });
+  slide.addTable(rows, { x: 0.6, y: 1.95, w: 8.2, colW: [4.2, 0.8, 0.8, 0.8, 0.8, 0.8], fontSize: 12, rowH: 0.41, color: COLOR.ink, border: { type: "solid", pt: 0.5, color: COLOR.grid }, valign: "middle", objectName: "results table" });
   text(slide, "単位は℃", { x: 0.6, y: 6.55, w: 8.2, h: 0.3, fontSize: 11, color: COLOR.muted, align: "right" });
   card(slide, "reproduce", 9.1, 1.95, 3.63, 4.8, COLOR.panel);
   text(slide, "再現の手順", { x: 9.35, y: 2.15, w: 3.2, h: 0.4, fontSize: 15, bold: true, color: COLOR.navy });
   const steps = [
     "ETT の CSV を data/ に置く",
     "uv sync",
-    "uv run python -m ett_forecast.report --data-dir data --output-dir results",
+    "uv run python -m ett_forecast.report\n--data-dir data --output-dir results",
     "uv run python -m ett_forecast.slide_data",
     "npm install --prefix slides",
     "npm run build --prefix slides",
