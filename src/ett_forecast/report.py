@@ -13,6 +13,7 @@ from ett_forecast.calibration import CoverageCalibrated
 from ett_forecast.cleaning import mask_unreliable_values
 from ett_forecast.dataset import TRANSFORMERS, load_hourly
 from ett_forecast.evaluation import (
+    MEDIAN,
     UPPER_BOUND_COVERAGE,
     Forecaster,
     backtest,
@@ -45,6 +46,7 @@ def main(argv: list[str] | None = None) -> None:
         points: dict[str, Forecaster] = {
             "persistence": Persistence(),
             "previous_day": PreviousDay(),
+            "persistence_hourly": PersistenceWithHourlyMargin(MEDIAN),
             "lightgbm_without_load": LightGBMForecaster(FEATURES_WITHOUT_LOAD),
             "lightgbm_without_plan": LightGBMForecaster(FEATURES_WITHOUT_PLAN),
             "lightgbm_with_plan": LightGBMForecaster(FEATURES_WITH_PLAN),

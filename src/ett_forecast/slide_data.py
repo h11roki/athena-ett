@@ -18,7 +18,7 @@ from ett_forecast.evaluation import (
 )
 from ett_forecast.features import FEATURES_WITH_PLAN, FEATURES_WITHOUT_LOAD
 
-POINT_BASELINES = ["persistence", "previous_day"]
+POINT_BASELINES = ["persistence", "previous_day", "persistence_hourly"]
 POINT_METHODS = [
     *POINT_BASELINES,
     "lightgbm_without_load",
@@ -39,7 +39,11 @@ QUARTER_HOUR_WINDOWS = {
     "dip": (1, "2016-07-14 16:00", "2016-07-14 20:00"),
 }
 CITED = {
-    "strongest_anomaly_correlation": {"value": -0.12, "source": "notebooks/01_eda.ipynb 7 節"},
+    "strongest_anomaly_correlation": {
+        "active_power": -0.12,
+        "apparent_power": 0.17,
+        "source": "notebooks/01_eda.ipynb 7 節",
+    },
     "winter_bias_with_absolute_levels": {"value": 1.65, "source": "ADR 0008"},
     "one_hour_mae_by_design": {
         "persistence": 0.94,
@@ -58,7 +62,6 @@ def dataset_summary(raw: pd.DataFrame, masked: pd.DataFrame) -> dict[str, object
     hour = pd.DatetimeIndex(masked.index).hour
     profile = masked[PROFILE_COLUMNS].groupby(hour).mean()
     standardized = (profile - profile.mean()) / profile.std()
-    monthly = masked[TARGET_COLUMN].resample("MS").mean()
     apparent_power = pd.Series(np.hypot(masked["HUFL"], masked["HULL"]), index=masked.index)
     filled_hours = int(filled_days(raw).sum())
     return {
@@ -72,14 +75,16 @@ def dataset_summary(raw: pd.DataFrame, masked: pd.DataFrame) -> dict[str, object
         "peak_hour": {
             column: int(profile[column].to_numpy().argmax()) for column in PROFILE_COLUMNS
         },
-        "monthly_target": {
-            "first_year": monthly["2016-07":"2017-06"].round(2).tolist(),
-            "second_year": monthly["2017-07":"2018-06"].round(2).tolist(),
-        },
-        "mean_apparent_power": {
-            "first_year": round(float(apparent_power["2016-07":"2017-06"].mean()), 1),
-            "second_year": round(float(apparent_power["2017-07":"2018-06"].mean()), 1),
-        },
+        "monthly_target": monthly_means_by_year(masked[TARGET_COLUMN]),
+        "monthly_apparent_power": monthly_means_by_year(apparent_power),
+    }
+
+
+def monthly_means_by_year(values: pd.Series) -> dict[str, list[float]]:
+    monthly = values.resample("MS").mean().round(2)
+    return {
+        "first_year": monthly["2016-07":"2017-06"].tolist(),
+        "second_year": monthly["2017-07":"2018-06"].tolist(),
     }
 
 

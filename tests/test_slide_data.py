@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from ett_forecast.slide_data import point_summary, upper_summary
+from ett_forecast.slide_data import monthly_means_by_year, point_summary, upper_summary
 
 HORIZON = 6
 
@@ -113,6 +113,7 @@ def test_mae_differences_are_model_with_plan_minus_the_compared_method() -> None
     results = three_weeks_of_results().assign(
         persistence=23.0,
         previous_day=16.0,
+        persistence_hourly=22.5,
         lightgbm_without_load=20.5,
         lightgbm_without_plan=21.5,
         lightgbm_with_plan=21.0,
@@ -123,5 +124,19 @@ def test_mae_differences_are_model_with_plan_minus_the_compared_method() -> None
     assert summary["baseline_difference_interval"] == {
         "persistence": {"low": [-2.0], "high": [-2.0]},
         "previous_day": {"low": [-3.0], "high": [-3.0]},
+        "persistence_hourly": {"low": [-1.5], "high": [-1.5]},
     }
     assert summary["load_effect_interval"] == {"low": [0.5], "high": [0.5]}
+
+
+def test_monthly_means_are_split_into_the_two_years_from_july_to_june() -> None:
+    hours = pd.date_range("2016-07-01", "2018-06-30 23:00", freq="h")
+    months_since_start = (hours.year - 2016) * 12 + hours.month - 7
+    values = pd.Series(months_since_start.astype(float), index=hours)
+
+    means = monthly_means_by_year(values)
+
+    assert means == {
+        "first_year": [float(month) for month in range(12)],
+        "second_year": [float(month) for month in range(12, 24)],
+    }

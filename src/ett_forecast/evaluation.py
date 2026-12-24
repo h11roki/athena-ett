@@ -8,6 +8,7 @@ import pandas as pd
 from ett_forecast.dataset import HORIZONS, TARGET_COLUMN
 
 EVALUATION_MONTHS = pd.period_range("2017-07", "2018-06", freq="M")
+MEDIAN = 0.5
 UPPER_BOUND_COVERAGE = 0.95
 HIGH_TEMPERATURE_QUANTILE = 0.9
 BOOTSTRAP_SAMPLES = 2000
