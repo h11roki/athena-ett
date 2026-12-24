@@ -208,7 +208,8 @@ def test_weekly_bootstrap_interval_contains_mean_and_reflects_weekly_variation()
     varying_interval = weekly_bootstrap_interval(by_week, results)
 
     assert steady_interval.to_numpy() == pytest.approx(np.array([[-1.0, -1.0]]))
-    assert varying_interval["low"].iloc[0] < 0 < varying_interval["high"].iloc[0]
+    assert varying_interval["low"].iloc[0] < -0.3
+    assert varying_interval["high"].iloc[0] > 0.3
 
 
 def test_margin_interval_ignores_offsets_and_reflects_the_difference_in_spread() -> None:
@@ -232,3 +233,23 @@ def test_margin_interval_ignores_offsets_and_reflects_the_difference_in_spread()
     assert offset_only.to_numpy() == pytest.approx([0.0, 0.0])
     assert narrower["low"] < observed["tight"] - observed["wide"] < narrower["high"]
     assert narrower["high"] < 0
+
+
+def test_margin_interval_resamples_whole_weeks_within_each_horizon() -> None:
+    origins = pd.date_range("2017-07-03", periods=20 * 7 * 24, freq="h")
+    results = pd.DataFrame(
+        {"origin": np.repeat(origins, 2), "horizon": np.tile([1, 2], len(origins))}
+    )
+    alternating = np.where(np.arange(len(results)) // (2 * 7 * 24) % 2, 1.0, -1.0)
+    results["actual"] = 0.0
+    results["flat"] = 1.0
+    results["by_week"] = np.where(results["horizon"] == 2, alternating, 1.0)
+    results.loc[::50, "actual"] = np.nan
+    results.loc[1::50, "by_week"] = np.nan
+
+    intervals = weekly_bootstrap_margin_interval(results, "flat", "by_week", 0.95)
+
+    low, high = intervals.loc[2].to_numpy()
+    assert intervals.loc[1].to_numpy() == pytest.approx([0.0, 0.0])
+    assert low < 0.7
+    assert high > 1.3

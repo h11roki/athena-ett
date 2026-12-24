@@ -1,4 +1,5 @@
 import pandas as pd
+import pytest
 
 from ett_forecast.slide_data import point_summary, upper_summary
 
@@ -41,6 +42,64 @@ def test_switched_margin_uses_the_hourly_rule_only_in_the_afternoon() -> None:
     summary = upper_summary(upper_results_short_only_in_the_afternoon())
 
     assert summary["hourly_rule_in_afternoon_margin"] == [0.25 * 4.0 + 0.75 * 2.0]
+
+
+def test_switched_difference_is_zero_in_the_afternoon_and_forecast_minus_rule_elsewhere() -> None:
+    summary = upper_summary(upper_results_short_only_in_the_afternoon())
+
+    interval = summary["hourly_rule_in_afternoon_difference_interval"]
+
+    assert interval == {"low": [0.75 * -2.0], "high": [0.75 * -2.0]}
+
+
+def test_morning_coverage_covers_nine_to_eleven_only() -> None:
+    results = three_weeks_of_results()
+    hour = results["target_time"].dt.hour
+    results = results.assign(
+        persistence_upper=30.0,
+        persistence_hourly_upper=pd.Series(19.0, index=results.index).mask(
+            hour.between(9, 11), 21.0
+        ),
+        lightgbm_upper=pd.Series(21.0, index=results.index).mask(hour == 11, 19.0),
+    )
+
+    coverage = upper_summary(results)["morning_coverage"]
+
+    assert coverage == {
+        "persistence_upper": [1.0],
+        "persistence_hourly_upper": [1.0],
+        "lightgbm_upper": [pytest.approx(2 / 3, abs=1e-6)],
+    }
+
+
+def test_afternoon_summary_compares_methods_at_the_same_coverage_in_the_afternoon() -> None:
+    results = three_weeks_of_results()
+    hour = results["target_time"].dt.hour
+    one_hour_a_week = (results["target_time"].dt.day_of_week == 1) & (hour == 13)
+    error = pd.Series(1.0, index=results.index).mask(hour == 12, -1.0).mask(one_hour_a_week, -5.0)
+    error = error.where(hour.between(12, 17), 100.0)
+    short = results.assign(
+        persistence_upper=30.0,
+        persistence_hourly_upper=20.0 + 3 * error,
+        lightgbm_upper=20.0 + error,
+    )
+    longer_horizon = short.assign(
+        horizon=2 * HORIZON, persistence_hourly_upper=30.0, lightgbm_upper=30.0
+    )
+
+    afternoon = upper_summary(pd.concat([short, longer_horizon], ignore_index=True))["afternoon"]
+
+    assert isinstance(afternoon, dict)
+    assert afternoon["monthly_coverage"]["6"]["lightgbm_upper"] == [
+        pytest.approx(34 / 42, abs=1e-6)
+    ]
+    assert afternoon["monthly_coverage"]["12"]["lightgbm_upper"] == [1.0]
+    assert afternoon["margin_at_same_coverage"]["lightgbm_upper"][0] == pytest.approx(
+        32 / 21, abs=1e-6
+    )
+    interval = afternoon["margin_difference_interval"]
+    assert interval["low"][0] == pytest.approx(-64 / 21, abs=1e-6)
+    assert interval["high"][0] == pytest.approx(-64 / 21, abs=1e-6)
 
 
 def test_margin_difference_is_forecast_minus_hourly_rule() -> None:
