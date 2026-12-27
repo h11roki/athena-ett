@@ -367,7 +367,7 @@ pres.addSection({ title: "データから分かったこと" });
   card(slide, "insight", 0.6, 5.55, 12.13, 1.35, COLOR.panel);
   text(slide, [
     { text: `油温のピークは ${Math.min(...otPeaks)}〜${Math.max(...otPeaks)} 時、負荷のピークは変圧器 1 で ${T1.peak_hour.HUFL} 時、変圧器 2 で ${T2.peak_hour.HUFL} 時。`, options: { bold: true } },
-    { text: `季節と時刻の影響を除くと、変圧器 1 の油温の変化と、予測する時刻までの有効電力の相関は、最も強い所でも ${signed(correlation.active_power, 2)}（中圧側、24 時間先）。有効電力が多いほど油温が下がる向きで、晴れて逆潮流が増える日に気温も上がるためと考えられる。皮相電力は逆の向きで最大 ${signed(correlation.apparent_power, 2)}（中圧側、8 時間先）。どちらも線形の効果は小さい。` },
+    { text: `季節と時刻の影響を除くと、変圧器 1 の油温の変化と、予測する時刻までの有効電力の相関は、最も強い所でも ${signed(correlation.active_power, 2)}（中圧側、24 時間先）。有効電力が多いほど油温が下がる向きで、晴れて逆潮流が増える日に気温も上がるためと考えられる。皮相電力は逆の向きで最大 ${signed(correlation.apparent_power, 2)}（中圧側、8 時間先）。変圧器 2 はほぼ 0 で、線形の効果は 2 台とも小さい。` },
   ], { x: 0.85, y: 5.55, w: 11.65, h: 1.35, fontSize: 14, valign: "middle" });
   slide.addNotes(`変圧器 1 の負荷は正午前後に負になる（逆潮流）。油温の日周期は外気温や日射に引っ張られていると考えられるが、どちらもデータに無いので直接は確かめられない。相関の出典は ${correlation.source}。`);
 }
