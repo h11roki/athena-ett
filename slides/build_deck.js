@@ -481,7 +481,7 @@ pres.addSection({ title: "結果" });
   const facts = [
     ["何が起きているか", `変圧器 2 の被覆率は 6 時間先で ${percent(at(T2.afternoon.upper_coverage[FORECAST], 6))}（経験則 ${percent(at(T2.afternoon.upper_coverage[EXPERIENCE], 6))}）で、12 月と 3〜4 月は ${percentRange(t2ShortCoverage)}。変圧器 1 も、年平均は 95% を満たすが、7〜9 月は 12 時間先で ${percentRange(t1ShortCoverage)}。補正量が時刻にも季節にも合っていないためと考えられる`],
     ["利点はどれだけ残るか", `午後の実測で揃え直した 12 時間先の差は、変圧器 2 で ${signed(-afternoonCut(T2, 12), 2)}℃（95% 区間 ${signedInterval(T2.afternoon.margin_difference_interval, 12)}）、変圧器 1 で ${signed(-afternoonCut(T1, 12), 2)}℃（${signedInterval(T1.afternoon.margin_difference_interval, 12)}）。変圧器 2 は 6 時間先で ${signed(-afternoonCut(T2, 6), 2)}℃ 残るが、7 時間先と 13〜23 時間先は差があると言えない`],
-    ["当面の使い方", `2 台とも ${provenUntil} 時間先まで予測を使い、変圧器 2 は予測する時刻が午後なら経験則にする。それでも被覆率は 3〜4 月の午後で ${percentRange(t2RuleShortCoverage)}（6 時間先）、9〜11 時の 1〜${MORNING_SHORT_UNTIL} 時間先で ${percentRange(t2MorningShort)}。変圧器 1 は 7〜9 月の午後の不足に注意`],
+    ["当面の使い方", `2 台とも ${provenUntil} 時間先まで予測を使い、変圧器 2 は予測する時刻が午後なら経験則にする。それでも被覆率は 3〜4 月の午後で ${percentRange(t2RuleShortCoverage)}（6 時間先）、9〜11 時を予測する 1〜${MORNING_SHORT_UNTIL} 時間先で ${percentRange(t2MorningShort)}。変圧器 1 は 7〜9 月の午後の不足に注意`],
   ];
   facts.forEach(([label, body], index) => {
     const x = 0.6 + index * 4.14;
@@ -547,7 +547,7 @@ pres.addSection({ title: "考察と今後" });
   card(slide, "first step", 0.6, 5.8, 12.13, 1.05, COLOR.accentTint);
   text(slide, [
     { text: "最初の一歩：", options: { bold: true, color: COLOR.accent } },
-    { text: "設置場所の分かる変圧器のデータを 1 年分以上用意し、気象データを加えて同じ手順で検証して、午後も含めて減らせる余裕が広がるかを確かめる。" },
+    { text: "設置場所の分かる変圧器のデータを 2 年分（学習用の 1 年分と検証用の 1 年分）用意し、気象データを加えて同じ手順で検証して、午後も含めて減らせる余裕が広がるかを確かめる。" },
   ], { x: 0.9, y: 5.8, w: 11.5, h: 1.05, fontSize: 15, valign: "middle" });
   slide.addNotes("気象データを使う場合は出典を明記する。まずは運用を変えない並行の試行で、予測と実際の油温を比べたい。");
 }
