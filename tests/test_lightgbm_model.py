@@ -51,6 +51,18 @@ def test_learns_daily_cycle_better_than_persistence() -> None:
     assert model_error < persistence_error / 2
 
 
+def test_fits_a_separate_model_for_each_horizon() -> None:
+    frame = daily_cycle_frame(40)
+    forecaster = fitted_on_first_days(frame, 30)
+    origins = pd.DatetimeIndex(frame.index[30 * 24 : 38 * 24])
+
+    forecast = forecaster.predict(frame, origins, HORIZONS)
+
+    for horizon in HORIZONS:
+        actual = frame[TARGET_COLUMN].reindex(origins + pd.Timedelta(hours=horizon)).to_numpy()
+        assert np.abs(forecast[horizon].to_numpy() - actual).mean() < 0.5
+
+
 def test_forecast_is_missing_when_current_target_is_missing() -> None:
     frame = daily_cycle_frame(40)
     forecaster = fitted_on_first_days(frame, 30)
@@ -98,7 +110,7 @@ def test_predict_rejects_horizon_beyond_a_day() -> None:
     frame = daily_cycle_frame(40)
     forecaster = fitted_on_first_days(frame, 30)
 
-    with pytest.raises(ValueError, match="1〜24 時間先"):
+    with pytest.raises(ValueError, match="学習していない"):
         forecaster.predict(frame, pd.DatetimeIndex(frame.index[31 * 24 : 31 * 24 + 1]), (1, 48))
 
 
