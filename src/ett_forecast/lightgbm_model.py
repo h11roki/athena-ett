@@ -45,7 +45,7 @@ class LightGBMForecaster:
 
     def _train(self, history: pd.DataFrame, horizon: int) -> lgb.Booster:
         rows = build_rows(history, horizon)
-        usable = rows[rows[TARGET_CHANGE].notna() & rows[CURRENT_TARGET].notna()]
+        usable = rows[rows[TARGET_CHANGE].notna()]
         parameters = {
             "objective": "quantile",
             "alpha": self.quantile,
