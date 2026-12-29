@@ -105,6 +105,18 @@ def test_masks_whole_row_at_single_hour_target_spike() -> None:
     assert masked.drop(frame.index[20]).notna().all().all()
 
 
+@pytest.mark.parametrize(("height", "is_masked"), [(8.0, True), (7.5, False)])
+def test_masks_spike_from_eight_degrees(height: float, is_masked: bool) -> None:
+    frame = hourly_frame(72)
+    frame[TARGET_COLUMN] = [20.0 + step % 2 for step in range(72)]
+    frame.loc[frame.index[20], TARGET_COLUMN] = frame[TARGET_COLUMN].iloc[19] + height
+
+    masked = mask_unreliable_values(frame)
+
+    assert masked[TARGET_COLUMN].isna().iloc[20] == is_masked
+    assert masked.drop(frame.index[20]).notna().all().all()
+
+
 @pytest.mark.parametrize("step", [9.0, -9.0])
 def test_keeps_change_that_continues_in_the_same_direction_for_two_hours(step: float) -> None:
     frame = hourly_frame(72)

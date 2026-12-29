@@ -94,9 +94,9 @@ def test_forecast_does_not_depend_on_which_origins_are_requested_together() -> N
     origins = pd.DatetimeIndex(frame.index[30 * 24 : 32 * 24])
 
     together = forecaster.predict(frame, origins, HORIZONS)
-    alone = forecaster.predict(frame, origins[-1:], HORIZONS)
+    alone = forecaster.predict(frame, origins[24:25], HORIZONS)
 
-    pd.testing.assert_frame_equal(alone, together.iloc[-1:])
+    pd.testing.assert_frame_equal(alone, together.iloc[24:25])
 
 
 def test_predict_before_fit_is_rejected() -> None:
