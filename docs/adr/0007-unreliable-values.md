@@ -15,7 +15,7 @@ EDA（`notebooks/01_eda.ipynb` の 2 節）で、実測とは考えにくい値�
 
 1 点の外れは物理的に起こり得ない。
 
-- 上層油温の時定数は、IEC 60076-7 の参考値で ONAN の変圧器が 210 分である（[SP Energy Networks の技術資料](https://www.spenergynetworks.co.uk/userfiles/file/TechnicalNoteOnCalibrationOfIEC60076_7Model30.pdf)）。負荷を一瞬で 0 にしても、1 時間で下がるのは外気温との差の約 25%（1 − e^(−60/210)）にとどまる。20℃ 下がるには外気温との差が 80℃ 要るが、定格負荷での上層油温の上昇は 60℃ 程度である
+- 上層油温の時定数は、IEC 60076-7 の参考値で ONAN の変圧器が 210 分である（[SP Energy Networks の技術資料の保存版](https://web.archive.org/web/20211104211533/https://www.spenergynetworks.co.uk/userfiles/file/TechnicalNoteOnCalibrationOfIEC60076_7Model30.pdf)）。負荷を一瞬で 0 にしても、1 時間で下がるのは外気温との差の約 25%（1 − e^(−60/210)）にとどまる。20℃ 下がるには外気温との差が 80℃ 要るが、定格負荷での上層油温の上昇は 60℃ 程度である
 - 15 分足では、外れているのは 13:00 の 1 点だけで、15 分後には 44.3℃ に戻る。負荷はその間も平常どおりである
 - 同じ瞬間に LUFL も 0.00 になっている。2017-03-13 13:00 は油温も 0.00 になっている
 

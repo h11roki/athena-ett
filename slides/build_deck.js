@@ -174,7 +174,7 @@ ensure(t1YearDrops.every((value) => value > 0), "変圧器 1 の 2 年目は全�
 ensure(Math.max(...loadChange(LOAD_FELL_MONTHS)) < 0 && Math.min(...loadChange(LOAD_ROSE_MONTHS)) > 0, "変圧器 1 の皮相電力は、2 年目に 7〜9 月は全て減り、12〜6 月は全て増えた");
 ensure(Math.max(...T2.afternoon.upper_coverage[FORECAST]) < 0.95, "変圧器 2 の午後は、年平均でも全ての時間で 95% に足りない");
 ensure(Math.max(...t2ShortCoverage) < Math.min(...afternoonCoverage(T2, 6, FORECAST, otherMonths(T2_SHORT_MONTHS))), "変圧器 2 の午後の不足は 12 月と 3〜4 月に大きい");
-ensure(t2RuleShortCoverage.every((value) => value < 0.95), "変圧器 2 の 3〜4 月の午後は、経験則も 95% に届かない");
+ensure(afternoonCoverage(T2, 6, EXPERIENCE, T2_SHORT_MONTHS).every((value) => value < 0.95), "変圧器 2 の 12 月と 3〜4 月の午後は、経験則も 95% に届かない");
 ensure(Math.min(...T1.afternoon.upper_coverage[FORECAST]) >= 0.95, "変圧器 1 の午後は、年平均では 95% を満たす");
 ensure(Math.max(...t1ShortCoverage) < 0.95 && Math.min(...afternoonCoverage(T1, 12, FORECAST, otherMonths(T1_SHORT_MONTHS))) >= 0.95, "変圧器 1 の午後の 12 時間先は、7〜9 月だけ 95% に足りない");
 ensure(Math.min(...afternoonCoverage(T1, 6, FORECAST, T1_SHORT_MONTHS)) >= 0.93, "変圧器 1 の 7〜9 月の午後の 6 時間先は、予測もほぼ 95% を満たす");
@@ -280,7 +280,7 @@ pres.addSection({ title: "要約" });
   card(slide, "summary card 2", 4.74, 1.95, 3.85, 3.1, COLOR.panel);
   card(slide, "summary card 3", 8.88, 1.95, 3.85, 3.1, COLOR.panel);
   statBlock(slide, { x: 0.9, y: 2.0, w: 3.3, value: `${signed(-marginCut(T2, EXPERIENCE, 12), 2)}℃`, label: "予測を全ての時刻で使うと、時刻ごとの経験則より減らせる 12 時間先の余裕（変圧器 2）", color: COLOR.accent, size: 40 });
-  statBlock(slide, { x: 5.04, y: 2.0, w: 3.3, value: `${signed(-afternoonCut(T2, 12), 2)}℃`, label: `午後（12〜17 時）は被覆率が ${percent(at(T2.afternoon.upper_coverage[FORECAST], 12))} に下がる。95% に揃え直した 12 時間先の差（変圧器 2）`, color: COLOR.navy, size: 40 });
+  statBlock(slide, { x: 5.04, y: 2.0, w: 3.3, value: `${signed(-afternoonCut(T2, 12), 2)}℃`, label: `午後（12〜17 時）は 12 時間先の被覆率が ${percent(at(T2.afternoon.upper_coverage[FORECAST], 12))} に下がる。95% に揃え直した差（変圧器 2）`, color: COLOR.navy, size: 40 });
   statBlock(slide, { x: 9.18, y: 2.0, w: 3.3, value: `${signed(-switchedCut(T2, 12), 2)}℃`, label: "当面の使い方（予測する時刻が午後なら経験則）で減らせる 12 時間先の余裕（変圧器 2）", color: COLOR.navy, size: 40 });
   const detail = (x, lines) => text(slide, lines.join("\n"), { x, y: 4.02, w: 3.35, h: 0.9, fontSize: 12, color: COLOR.muted });
   detail(0.9, [`経験則 ${fixed(at(T2.upper_margin[EXPERIENCE], 12))}℃ → 予測 ${fixed(at(T2.upper_margin[FORECAST], 12))}℃（${marginCutPercent(T2, 12)}）`, `変圧器 1 は ${signed(-marginCut(T1, EXPERIENCE, 12), 2)}℃（${marginCutPercent(T1, 12)}）`, `6 時間先は ${signed(-marginCut(T2, EXPERIENCE, 6), 2)}℃、変圧器 1 は ${signed(-marginCut(T1, EXPERIENCE, 6), 2)}℃`]);
@@ -488,7 +488,7 @@ pres.addSection({ title: "結果" });
   const facts = [
     ["何が起きているか", `変圧器 2 の被覆率は 6 時間先で ${percent(at(T2.afternoon.upper_coverage[FORECAST], 6))}（経験則 ${percent(at(T2.afternoon.upper_coverage[EXPERIENCE], 6))}）で、12 月と 3〜4 月は ${percentRange(t2ShortCoverage)}。変圧器 1 も、午後の年平均は 95% を満たすが、7〜9 月は 3・5 時間先と 7 時間先から先で足りない（12 時間先で ${percentRange(t1ShortCoverage)}）。補正量が時刻にも季節にも合っていないためと考えられる`],
     ["利点はどれだけ残るか", `午後の実測で揃え直した 12 時間先の差は、変圧器 2 で ${signed(-afternoonCut(T2, 12), 2)}℃（95% 区間 ${signedInterval(T2.afternoon.margin_difference_interval, 12)}）、変圧器 1 で ${signed(-afternoonCut(T1, 12), 2)}℃（${signedInterval(T1.afternoon.margin_difference_interval, 12)}）。変圧器 2 は 6 時間先で ${signed(-afternoonCut(T2, 6), 2)}℃ 残るが、7 時間先と 12〜23 時間先は差があると言えない`],
-    ["当面の使い方", `2 台とも ${provenUntil} 時間先まで予測を使い、変圧器 2 は予測する時刻が午後なら経験則にする。変圧器 2 の 12 時間先の余裕は、全時刻の平均で ${fixed(switchedCut(T2, 12))}℃ 減る（95% 区間 ${cutInterval(T2.hourly_rule_in_afternoon_difference_interval, 12)}）。被覆率は 3〜4 月の午後で ${percentRange(t2RuleShortCoverage)}（6 時間先）、9〜11 時を予測する 1〜${MORNING_SHORT_UNTIL} 時間先で ${percentRange(t2MorningShort)} と足りない。変圧器 1 は 7〜9 月の午後に注意`],
+    ["当面の使い方（配分を変えない試行で）", `2 台とも ${provenUntil} 時間先まで予測を使い、変圧器 2 は予測する時刻が午後なら経験則にする。変圧器 2 の 12 時間先の余裕は、全時刻の平均で ${fixed(switchedCut(T2, 12))}℃ 減る（95% 区間 ${cutInterval(T2.hourly_rule_in_afternoon_difference_interval, 12)}）。被覆率は 3〜4 月の午後で ${percentRange(t2RuleShortCoverage)}（6 時間先）、9〜11 時を予測する 1〜${MORNING_SHORT_UNTIL} 時間先で ${percentRange(t2MorningShort)} と足りない。変圧器 1 は 7〜9 月の午後に注意`],
   ];
   facts.forEach(([label, body], index) => {
     const x = 0.6 + index * 4.14;
@@ -523,7 +523,7 @@ pres.addSection({ title: "考察と今後" });
   const slide = contentSlide("現時点の限界", "考察と今後", "外気温が無いことと、午後に予測の上側が足りないことが、\n現時点の主な限界である");
   const limits = [
     ["外気温・日射がデータに無い", "日ごとの天候の違いを入力に持てない。残る誤差の主な原因と考えられるが、気象データを加えて確かめる必要がある"],
-    ["午後の上側が足りない", `補正量が時刻にも季節にも合っていない。変圧器 2 は午後の年平均でも足りず（6 時間先で ${percent(at(T2.afternoon.upper_coverage[FORECAST], 6))}）、6 時間先では 12 月と 3〜4 月の不足が大きい（3〜4 月は経験則も 95% に届かない）。変圧器 1 は 7〜9 月に、3・5 時間先と 7 時間先から先で足りない`],
+    ["午後の上側が足りない", `補正量が時刻にも季節にも合っていない。変圧器 2 は午後の年平均でも足りず（6 時間先で ${percent(at(T2.afternoon.upper_coverage[FORECAST], 6))}）、6 時間先では 12 月と 3〜4 月の不足が大きい（この 3 か月は経験則も 95% に届かない）。変圧器 1 は 7〜9 月に、3・5 時間先と 7 時間先から先で足りない`],
     ["余裕を負荷に換算できていない", "油温の上限値と定格が分からない。2 台とも、負荷を増やしたときの油温は見積もれない恐れがある。変圧器 1 は負荷が天候の代わりになっている可能性があり、変圧器 2 は負荷の情報が予測の助けになっていない"],
     ["検証の範囲が狭い", "確かめたのは公開データの変圧器 2 台・2 年分だけ。評価期間の前の 2017-01〜06 は過去が 1 年分に満たず、変圧器 1 は 1〜24 時間先の全て、変圧器 2 は一部で経験則より余裕が広かった。1 年分たまるまでは減らせるとは限らない。1 時間より細かいピークは扱わない"],
     ["数字はやや良く出ている恐れがある", "特徴量・補正・モデルの組み方は、評価期間の結果も見て直した。ハイパーパラメータは固定し、調整していない"],
