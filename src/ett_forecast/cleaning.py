@@ -40,6 +40,7 @@ def _in_constant_run(series: pd.Series, min_length: int) -> pd.Series:
 
 
 def _is_spike(series: pd.Series, min_difference: float) -> pd.Series:
-    from_previous = (series - series.shift(1)).abs()
-    to_next = (series - series.shift(-1)).abs()
-    return from_previous.ge(min_difference) & to_next.ge(min_difference)
+    step_in = series - series.shift(1)
+    step_out = series.shift(-1) - series
+    comes_back = (step_in * step_out).lt(0)
+    return step_in.abs().ge(min_difference) & step_out.abs().ge(min_difference) & comes_back

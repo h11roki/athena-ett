@@ -31,6 +31,7 @@ UPPER_METHODS = ["persistence_upper", HOURLY_RULE, FORECAST]
 PROFILE_COLUMNS = [TARGET_COLUMN, "HUFL"]
 MORNING = (9, 11)
 AFTERNOON = (12, 17)
+SUMMER_MONTHS = (7, 9)
 MONTHLY_COVERAGE_HORIZONS = [6, 12]
 STRICTER_COVERAGE = 0.99
 DIGITS = 6
@@ -118,6 +119,7 @@ def upper_summary(uppers: pd.DataFrame) -> dict[str, object]:
     in_afternoon = hour.between(*AFTERNOON)
     switched = scored[FORECAST].where(~in_afternoon, scored[HOURLY_RULE])
     switched_margin = (switched - scored["actual"]).groupby(scored["horizon"]).mean()
+    switched_coverage = switched.ge(scored["actual"]).groupby(scored["horizon"]).mean()
     switched_difference = switched - scored[HOURLY_RULE]
     return {
         "upper_margin": by_horizon(pd.DataFrame(summary["margin"])),
@@ -129,6 +131,7 @@ def upper_summary(uppers: pd.DataFrame) -> dict[str, object]:
         "afternoon": afternoon_summary(scored[in_afternoon]),
         "morning_coverage": coverage_by_horizon(scored[hour.between(*MORNING)]),
         "hourly_rule_in_afternoon_margin": switched_margin.round(DIGITS).tolist(),
+        "hourly_rule_in_afternoon_coverage": switched_coverage.round(DIGITS).tolist(),
         "hourly_rule_in_afternoon_difference_interval": by_horizon(
             weekly_bootstrap_interval(switched_difference, scored)
         ),
@@ -141,8 +144,10 @@ def coverage_by_horizon(results: pd.DataFrame) -> dict[str, list[float]]:
 
 def afternoon_summary(afternoon: pd.DataFrame) -> dict[str, object]:
     covered = afternoon[UPPER_METHODS].ge(afternoon["actual"], axis=0).astype(float)
+    in_summer = pd.to_datetime(afternoon["month"]).dt.month.between(*SUMMER_MONTHS)
     return {
         "upper_coverage": coverage_by_horizon(afternoon),
+        "summer_coverage": coverage_by_horizon(afternoon[in_summer]),
         "monthly_coverage": {
             str(horizon): by_horizon(
                 covered[afternoon["horizon"] == horizon].groupby(afternoon["month"]).mean()

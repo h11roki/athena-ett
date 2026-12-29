@@ -45,6 +45,28 @@ def test_switched_margin_uses_the_hourly_rule_only_in_the_afternoon() -> None:
     assert summary["hourly_rule_in_afternoon_margin"] == [0.25 * 4.0 + 0.75 * 2.0]
 
 
+def test_switched_coverage_uses_the_hourly_rule_only_in_the_afternoon() -> None:
+    results = upper_results_short_only_in_the_afternoon()
+    morning = results["target_time"].dt.hour < 6
+    results = results.assign(lightgbm_upper=results["lightgbm_upper"].mask(morning, 19.0))
+
+    assert upper_summary(results)["hourly_rule_in_afternoon_coverage"] == [0.75]
+
+
+def test_summer_coverage_covers_the_afternoons_of_july_to_september_only() -> None:
+    july = upper_results_short_only_in_the_afternoon()
+    covered_months = [
+        july.assign(month=month, lightgbm_upper=30.0) for month in ["2017-09", "2017-10", "2018-06"]
+    ]
+    results = pd.concat([july, *covered_months], ignore_index=True)
+
+    afternoon = upper_summary(results)["afternoon"]
+
+    assert isinstance(afternoon, dict)
+    assert afternoon["upper_coverage"]["lightgbm_upper"] == [0.75]
+    assert afternoon["summer_coverage"]["lightgbm_upper"] == [0.5]
+
+
 def test_switched_difference_is_zero_in_the_afternoon_and_forecast_minus_rule_elsewhere() -> None:
     summary = upper_summary(upper_results_short_only_in_the_afternoon())
 

@@ -122,6 +122,19 @@ def test_calibration_fits_without_last_days_and_reaches_coverage_on_them() -> No
     assert covered.mean() == pytest.approx(0.95, abs=0.01)
 
 
+def test_calibrated_upper_bound_ignores_target_after_origin() -> None:
+    frame = noisy_frame(120)
+    calibrated = CoverageCalibrated(PersistenceWithHourlyMargin(0.95), 0.95)
+    calibrated.fit(frame.iloc[: 100 * 24])
+    origins = pd.DatetimeIndex(frame.index[110 * 24 : 110 * 24 + 1])
+    changed = frame.copy()
+    changed.loc[changed.index > origins[0], TARGET_COLUMN] = -999.0
+
+    pd.testing.assert_frame_equal(
+        calibrated.predict(frame, origins, HORIZONS), calibrated.predict(changed, origins, HORIZONS)
+    )
+
+
 def test_calibration_offset_is_shortfall_at_each_horizon() -> None:
     index = pd.date_range("2017-03-01 00:00", periods=100 * 24, freq="h")
     frame = pd.DataFrame({TARGET_COLUMN: 0.1 * np.arange(len(index))}, index=index)

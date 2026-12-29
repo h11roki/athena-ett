@@ -87,6 +87,18 @@ def test_forecast_ignores_target_after_origin() -> None:
     pd.testing.assert_frame_equal(original, after_change)
 
 
+def test_forecast_does_not_depend_on_which_origins_are_requested_together() -> None:
+    frame = daily_cycle_frame(40)
+    frame[TARGET_COLUMN] += np.random.default_rng(0).normal(0.0, 0.3, len(frame)).cumsum()
+    forecaster = fitted_on_first_days(frame, 30)
+    origins = pd.DatetimeIndex(frame.index[30 * 24 : 32 * 24])
+
+    together = forecaster.predict(frame, origins, HORIZONS)
+    alone = forecaster.predict(frame, origins[24:25], HORIZONS)
+
+    pd.testing.assert_frame_equal(alone, together.iloc[24:25])
+
+
 def test_predict_before_fit_is_rejected() -> None:
     frame = daily_cycle_frame(3)
 
